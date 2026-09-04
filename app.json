@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "learn-chat",
+    "slug": "meoo-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "scheme": "meoo",
+    "android": {
+      "package": "com.learnchat.app",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#ffffff"
+      }
+    },
+    "plugins": ["expo-notifications"],
+    "web": {}
+  }
+}

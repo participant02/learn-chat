@@ -1,0 +1,30 @@
+# 依赖（2.2GB，GitHub 构建服务器自己安装，不上传）
+node_modules/
+
+# Expo / Metro 产物与缓存
+.expo/
+dist/
+.expo-shared/
+
+# 原生工程目录 —— 由 expo prebuild 在构建时现场生成，不入库
+android/
+ios/
+
+# 构建产物
+*.apk
+*.aab
+*.ap_
+*.hprof
+.tsbuildinfo
+
+# 日志与临时文件
+*.log
+npm-debug.*
+pnpm-debug.*
+.DS_Store
+Thumbs.db
+
+# 本地环境配置（密钥类绝不上传）
+.env
+.env.local
+local.properties

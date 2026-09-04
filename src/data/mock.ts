@@ -1,0 +1,63 @@
+// ---------- 类型 ----------
+
+import { Companion } from './companions';
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'companion';
+  text: string;
+  ts: number;
+  kind?: 'chat' | 'proactive';
+  proactiveType?: 'greeting' | 'followup' | 'emotion' | 'silence' | 'anniversary';
+  status?: 'pending' | 'hugged' | 'later';
+  /** AI 思考链（reasoning_content），仅 companion 消息有 */
+  thinking?: string;
+}
+
+export interface Memory {
+  id: string;
+  title: string;
+  detail: string;
+  category: 'event' | 'like' | 'date' | 'note';
+  createdAt: number;
+  followUpAt?: number; // 到点主动追问
+  followUpDone?: boolean;
+}
+
+export interface MoodEntry {
+  date: string; // YYYY-MM-DD
+  mood: 'great' | 'good' | 'ok' | 'low' | 'bad';
+  note?: string;
+}
+
+export interface CareSettings {
+  quiet: boolean;
+  level: 'low' | 'medium' | 'high';
+  morningHour: number;
+  nightHour: number;
+  emotionCare: boolean;
+  /** 勿扰开始（小时 0-23）；与 dndEnd 支持跨午夜（如 23 → 8）。老数据可能没有，读取处用 ?? 兜底 */
+  dndStart?: number;
+  /** 勿扰结束（小时 0-23） */
+  dndEnd?: number;
+}
+
+/** 一次对话（会话）：拥有独立的人设与消息记录 */
+export interface Conversation {
+  id: string;
+  title: string;
+  companion: Companion;
+  createdAt: number;
+  lastTs: number;
+  messages: ChatMessage[];
+}
+
+export const DEFAULT_SETTINGS: CareSettings = {
+  quiet: false,
+  level: 'medium',
+  morningHour: 8,
+  nightHour: 22,
+  emotionCare: true,
+  dndStart: 23,
+  dndEnd: 8,
+};

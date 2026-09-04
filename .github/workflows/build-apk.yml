@@ -1,0 +1,57 @@
+# learn-chat APK 构建
+# 推送代码或手动触发后：装依赖 → 生成 Android 工程 → 编译 APK → 提供下载
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  EXPO_NO_TELEMETRY: 1
+  CI: 1
+  # 本地 .npmrc 指向国内镜像；GitHub 服务器在海外，用 npm 官方源更稳
+  npm_config_registry: https://registry.npmjs.org
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 生成 Android 原生工程
+        run: pnpm exec expo prebuild --platform android --clean
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: 编译 APK（release，用调试签名可直接安装）
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: learn-chat-apk
+          path: android/app/build/outputs/apk/release/*.apk
