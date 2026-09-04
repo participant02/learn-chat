@@ -20,6 +20,17 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
+      - name: 释放磁盘空间（runner 只有 14GB，安卓构建很吃空间）
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: false # 保留 Android SDK，构建要用
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
       - name: 安装 pnpm
         uses: pnpm/action-setup@v4
         with:
