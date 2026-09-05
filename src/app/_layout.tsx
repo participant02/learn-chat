@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import { AppDrawer } from '@/components/AppDrawer';
-import { initNotifications, onNotificationTap } from '@/notifications';
+import { initNotifications, onNotificationTap, ensureNotificationPermission } from '@/notifications';
 import { deliverScheduled } from '@/soul/engine';
 
 type WebRuntimeGlobal = typeof globalThis & {
@@ -116,8 +116,9 @@ const styles = StyleSheet.create({
 
 export default function RootLayout() {
   // 应用级初始化：通知渠道 + 点击通知时把到期的主动消息送达聊天
+  // 启动即请求通知权限——主动消息全靠系统通知送达，权限没给就全链路哑火
   useEffect(() => {
-    void initNotifications();
+    void initNotifications().then(() => ensureNotificationPermission());
     const off = onNotificationTap(() => {
       void deliverScheduled();
     });

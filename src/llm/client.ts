@@ -62,12 +62,22 @@ function applyThinkingParams(body: Record<string, unknown>, provider: string, th
 }
 
 /** 统一 chat 调用（OpenAI 兼容协议），失败返回 null。thinking 用于控制深度思考（所有服务商默认开启） */
-export async function llmChat(messages: LlmMessage[], maxTokens = 2048, thinking = true): Promise<string | null> {
+export interface LlmResult {
+  text: string | null;
+  thinking: string | null;
+}
+
+/**
+ * 完整版 chat：同时带回正文与思考链。
+ * 超时 90 秒——主动消息走深度思考时常超过 20 秒，旧超时会把思考中的请求
+ * 直接掐断并静默丢弃，导致主动消息永远排不上（已修复）。
+ */
+export async function llmChatFull(messages: LlmMessage[], maxTokens = 2048, thinking = true): Promise<LlmResult | null> {
   const cfg = getLlmConfig();
   if (!cfg) return null;
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), 90000);
     const body: Record<string, unknown> = {
       model: cfg.model,
       messages,
@@ -94,12 +104,23 @@ export async function llmChat(messages: LlmMessage[], maxTokens = 2048, thinking
       return null;
     }
     const data = await res.json();
-    const text = data?.choices?.[0]?.message?.content;
-    return typeof text === 'string' && text.trim() ? text.trim() : null;
+    const msg = data?.choices?.[0]?.message;
+    const text = msg?.content;
+    const reasoning = msg?.reasoning_content;
+    return {
+      text: typeof text === 'string' && text.trim() ? text.trim() : null,
+      thinking: typeof reasoning === 'string' && reasoning.trim() ? reasoning.trim() : null,
+    };
   } catch (e) {
     console.error('[llmChat]', e);
     return null;
   }
+}
+
+/** 只取正文的便捷封装 */
+export async function llmChat(messages: LlmMessage[], maxTokens = 2048, thinking = true): Promise<string | null> {
+  const r = await llmChatFull(messages, maxTokens, thinking);
+  return r?.text ?? null;
 }
 
 /**

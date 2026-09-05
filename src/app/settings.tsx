@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useEffect } from 'react';
 import {
   View,
   Text,
@@ -22,6 +23,7 @@ import { CareSettings, DEFAULT_SETTINGS } from '@/data/mock';
 import { LLM_PROVIDERS, LlmConfig, probeLlm, getLlmConfig } from '@/llm/client';
 import { storage } from '@/utils/storage';
 import { onCareSettingsChanged } from '@/soul/engine';
+import { getNotificationGranted, ScheduledProactive } from '@/notifications';
 
 const LEVELS = [
   { key: 'low', label: '安静一点' },
@@ -52,6 +54,14 @@ export default function SettingsPage() {
   };
 
   const [picking, setPicking] = useState<'dndStart' | 'dndEnd' | null>(null);
+
+  // 主动状态：通知权限 + 待发队列（真机排查用）
+  const [perm, setPerm] = useState<boolean | null>(null);
+  const [pending] = useState(() => storage.get<ScheduledProactive[]>('scheduled', []));
+  useEffect(() => {
+    void getNotificationGranted().then(setPerm);
+  }, []);
+  const nextAt = pending.length ? Math.min(...pending.map((p) => p.deliverAt)) : null;
 
   const pick = (key: string) => {
     const p = LLM_PROVIDERS.find((x) => x.key === key)!;
@@ -290,6 +300,22 @@ export default function SettingsPage() {
               })}
             </View>
           )}
+        </View>
+
+        {/* 主动状态 */}
+        <View style={[styles.card, { backgroundColor: colors.card, ...shadow }]}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>主动状态</Text>
+          <Text style={{ fontSize: 13, color: perm === false ? colors.red : colors.green }}>
+            {perm === null ? '通知权限：检查中…' : perm ? '✓ 通知权限已开启' : '✗ 通知权限未开启——主动消息送不达，去系统设置打开'}
+          </Text>
+          <Text style={{ fontSize: 13, color: colors.subtext }}>
+            {nextAt
+              ? `已排 ${pending.length} 条主动消息，最近一条 ${new Date(nextAt).getMonth() + 1}/${new Date(nextAt).getDate()} ${new Date(nextAt).getHours()}:00 左右到`
+              : '当前没有排队的主动消息（聊过天、退出后它会自己安排）'}
+          </Text>
+          <Text style={{ fontSize: 12, color: colors.subtext }}>
+            小米手机还需在系统设置里给 learn-chat 开「自启动」和通知权限，否则系统可能拦通知
+          </Text>
         </View>
 
         <Text style={[styles.footnote, { color: colors.subtext }]}>所有数据仅保存在本机 · learn-chat</Text>

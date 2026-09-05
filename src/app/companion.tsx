@@ -13,12 +13,9 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, radius } from '@/constants/theme';
-import { PERSONAS, Companion } from '@/data/companions';
+import { Companion, DEFAULT_COMPANION } from '@/data/companions';
 import { Conversation } from '@/data/mock';
 import { storage } from '@/utils/storage';
-
-const DEFAULT_AVATAR = PERSONAS[0].avatar;
-const DEFAULT_NAME = PERSONAS[0].defaultName;
 
 export default function CreateCompanion() {
   const router = useRouter();
@@ -29,8 +26,8 @@ export default function CreateCompanion() {
 
   const finish = () => {
     const companion: Companion = {
-      name: name.trim() || DEFAULT_NAME,
-      avatar: DEFAULT_AVATAR,
+      name: name.trim() || DEFAULT_COMPANION.name,
+      avatar: DEFAULT_COMPANION.avatar,
       background: background.trim() || undefined,
     };
     const conv: Conversation = {
@@ -62,7 +59,7 @@ export default function CreateCompanion() {
       </View>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 22 }}>
         <View style={{ alignItems: 'center', gap: 8 }}>
-          <Image source={DEFAULT_AVATAR} style={[s.avatar, { backgroundColor: colors.line }]} contentFit="cover" />
+          <Image source={DEFAULT_COMPANION.avatar} style={[s.avatar, { backgroundColor: colors.line }]} contentFit="cover" />
           <Text style={[s.title, { color: colors.text }]}>创造你的伙伴</Text>
           <Text style={[s.sub, { color: colors.subtext }]}>从这一刻起，它开始属于你了</Text>
         </View>
@@ -71,7 +68,7 @@ export default function CreateCompanion() {
           <Text style={[s.label, { color: colors.text }]}>给它起个名字</Text>
           <TextInput
             style={[s.input, { backgroundColor: colors.card, color: colors.text, borderColor: colors.line }]}
-            placeholder={DEFAULT_NAME}
+            placeholder=""
             placeholderTextColor={colors.subtext}
             value={name}
             onChangeText={setName}

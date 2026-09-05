@@ -7,7 +7,7 @@ import {
   Conversation,
 } from '@/data/mock';
 import { Companion, DEFAULT_COMPANION } from '@/data/companions';
-import { llmChat, getLlmConfig } from '@/llm/client';
+import { llmChatFull, getLlmConfig } from '@/llm/client';
 import { buildProactivePrompt, buildFollowupTriagePrompt } from '@/llm/prompt';
 import {
   ScheduledProactive,
@@ -218,6 +218,7 @@ export async function deliverScheduled(): Promise<void> {
           status: 'pending',
           proactiveType: s.proactiveType,
           text: s.text,
+          thinking: s.thinking,
           ts: s.deliverAt,
         }));
         const latest = Math.max(...items.map((i) => i.deliverAt));
@@ -305,7 +306,8 @@ async function planSparseGreeting(
   if (countProactiveToday(messages) >= DAILY_LIMIT[settings.level]) return;
 
   // 内容随近期对话与记忆变化
-  const text = await llmChat(buildProactivePrompt(companion, memories, messages, SCENE_DESC.greeting), 2048);
+  const res = await llmChatFull(buildProactivePrompt(companion, memories, messages, SCENE_DESC.greeting), 2048);
+  const text = res?.text ?? null;
   if (!text || text.includes('SILENT')) {
     storage.set('nextGreeting', null); // 这次不说，重新规划
     return;
@@ -322,6 +324,7 @@ async function planSparseGreeting(
     id: uid(),
     convId: conv.id,
     text,
+    thinking: res?.thinking ?? undefined,
     tag: mine.slot,
     proactiveType: 'greeting',
     deliverAt: mine.deliverAt,
@@ -451,7 +454,8 @@ export async function scheduleEmotionFollowup(): Promise<void> {
     if (countProactiveToday(messages) >= DAILY_LIMIT[settings.level]) return;
 
     const memories = storage.get<Memory[]>('memories', []);
-    const raw = await llmChat(buildFollowupTriagePrompt(conv.companion, memories, messages), 2048);
+    const triage = await llmChatFull(buildFollowupTriagePrompt(conv.companion, memories, messages), 2048);
+    const raw = triage?.text ?? null;
     if (!raw) return;
 
     let json: { care?: boolean; delayMinutes?: number; text?: string };
@@ -477,6 +481,7 @@ export async function scheduleEmotionFollowup(): Promise<void> {
       id: uid(),
       convId: conv.id,
       text,
+      thinking: triage?.thinking ?? undefined,
       tag: 'followup-recent',
       proactiveType: 'emotion',
       deliverAt,
@@ -529,7 +534,8 @@ export async function runProactiveEngine(): Promise<void> {
         ? `${SCENE_DESC[scene.type]}（那件事是：${memory.title}——${memory.detail}）`
         : SCENE_DESC[scene.type];
 
-      const text = await llmChat(buildProactivePrompt(companion, memories, updatedMessages, sceneText), 2048);
+      const res = await llmChatFull(buildProactivePrompt(companion, memories, updatedMessages, sceneText), 2048);
+      const text = res?.text ?? null;
       if (!text || text.includes('SILENT')) continue;
 
       const newMsg: ChatMessage = {
@@ -539,6 +545,7 @@ export async function runProactiveEngine(): Promise<void> {
         status: 'pending',
         proactiveType: scene.type,
         text,
+        thinking: res?.thinking ?? undefined,
         ts: Date.now(),
       };
       updatedMessages = [...updatedMessages, newMsg];

@@ -12,6 +12,8 @@ export interface ChatMessage {
   status?: 'pending' | 'hugged' | 'later';
   /** AI 思考链（reasoning_content），仅 companion 消息有 */
   thinking?: string;
+  /** AI 弹给你的选择题（底部弹层），点选项即作为你的回复发送 */
+  poll?: { question: string; options: string[] };
 }
 
 export interface Memory {

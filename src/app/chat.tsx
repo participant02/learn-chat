@@ -6,7 +6,6 @@ import {
   FlatList,
   TextInput,
   Pressable,
-  Switch,
   KeyboardAvoidingView,
   Platform,
   AppState,
@@ -17,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, radius } from '@/constants/theme';
 import { useStorage } from '@/hooks/use-storage';
 import { Companion, DEFAULT_COMPANION } from '@/data/companions';
-import { ChatMessage, CareSettings, DEFAULT_SETTINGS, Memory, Conversation } from '@/data/mock';
+import { ChatMessage, Memory, Conversation } from '@/data/mock';
 import { llmChat, llmChatStream, getLlmConfig } from '@/llm/client';
 import { toLlmMessages, buildOpeningPrompt, buildDistillPrompt } from '@/llm/prompt';
 import { storage } from '@/utils/storage';
@@ -27,9 +26,27 @@ import {
   cancelPendingForConversation,
 } from '@/soul/engine';
 import { openDrawer } from '@/components/AppDrawer';
+import { PollSheet } from '@/components/PollSheet';
 
 function uid() {
   return `m${Date.now()}${Math.floor(Math.random() * 1e4)}`;
+}
+
+/**
+ * 解析回复末尾的【问一问】选择题：
+ * 有问题且 ≥2 个选项 → 拆出 poll，正文去掉这一段；格式不完整 → 只把这一段藏起来不显示。
+ * 流式过程中也安全：标记没到齐时只是暂时藏住，不会闪出半成品。
+ */
+function parsePoll(text: string): { clean: string; poll?: { question: string; options: string[] } } {
+  const idx = text.lastIndexOf('【问一问】');
+  if (idx === -1) return { clean: text };
+  const head = text.slice(0, idx).replace(/\s+$/, '');
+  const tail = text.slice(idx + '【问一问】'.length).trim();
+  const parts = tail.split('|').map((p) => p.trim()).filter(Boolean);
+  const question = parts[0]?.replace(/[?？\s]*$/, '');
+  const options = parts.slice(1, 5);
+  if (!question || options.length < 2) return { clean: head };
+  return { clean: head, poll: { question, options } };
 }
 
 /** 对话后异步提炼记忆：值得记住的事写入回忆库 */
@@ -63,7 +80,6 @@ export default function ChatPage() {
   const insets = useSafeAreaInsets();
   const { colors, shadow } = useTheme();
   const [conversations, setConversations] = useStorage<Conversation[]>('conversations', []);
-  const [settings, setSettings] = useStorage<CareSettings>('settings', DEFAULT_SETTINGS);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
   const [llmCfg] = useStorage<{ apiKey?: string } | null>('llm', null);
@@ -123,7 +139,8 @@ export default function ChatPage() {
         scrollToEnd();
       }
       streamRef.current += delta;
-      draft = draft.map((m) => (m.id === msgId ? { ...m, text: streamRef.current } : m));
+      // 流式期间就把【问一问】段藏起来，不让半成品闪出来
+      draft = draft.map((m) => (m.id === msgId ? { ...m, text: parsePoll(streamRef.current).clean } : m));
       updateMessages(draft);
       scrollToEnd();
     }, (thinkingDelta) => {
@@ -157,8 +174,14 @@ export default function ChatPage() {
       if (started) updateMessages(draft.filter((m) => m.id !== msgId));
       return;
     }
-    // 兜底：用完整文本覆盖，确保不丢字
-    if (started) updateMessages(draft.map((m) => (m.id === msgId ? { ...m, text, thinking: thinking ?? undefined } : m)));
+    // 兜底：用完整文本覆盖，确保不丢字；末尾若带【问一问】，拆成底部弹层选择题
+    const parsed = parsePoll(text ?? '');
+    if (started)
+      updateMessages(
+        draft.map((m) =>
+          m.id === msgId ? { ...m, text: parsed.clean, thinking: thinking ?? undefined, poll: parsed.poll } : m
+        )
+      );
     scrollToEnd();
   };
 
@@ -211,6 +234,13 @@ export default function ChatPage() {
     return <MessageBubble item={item} companion={companion} colors={colors} />;
   };
 
+  // 最近一条带【问一问】的 AI 消息 → 底部弹层选择题；点选/收起后去掉 poll，不再弹
+  const lastMsg = messages[messages.length - 1];
+  const activePoll = lastMsg?.role === 'companion' && lastMsg.poll ? lastMsg : null;
+  const dismissPoll = (msgId: string) => {
+    updateMessages(currentMessages().map((m) => (m.id === msgId ? { ...m, poll: undefined } : m)));
+  };
+
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colors.bg }}
@@ -223,19 +253,11 @@ export default function ChatPage() {
         <Image source={companion.avatar} style={[styles.headerAvatar, { backgroundColor: colors.line }]} contentFit="cover" />
         <View style={{ flex: 1 }}>
           <Text style={[styles.headerName, { color: colors.text }]}>{companion.name || '未命名'}</Text>
-          <Text style={[styles.headerStatus, { color: settings.quiet ? colors.subtext : colors.green }]}>
-            {settings.quiet ? '安静陪伴中' : typing ? '正在输入…' : '一直在想你'}
-          </Text>
+          {typing && <Text style={[styles.headerStatus, { color: colors.subtext }]}>正在输入…</Text>}
         </View>
-        <View style={styles.quietBox}>
-          <Text style={[styles.quietLabel, { color: colors.subtext }]}>安静</Text>
-          <Switch
-            value={settings.quiet}
-            onValueChange={(v) => setSettings({ ...settings, quiet: v })}
-            trackColor={{ true: colors.primary, false: colors.line }}
-            thumbColor="#fff"
-          />
-        </View>
+        <Pressable onPress={() => router.push('/companion')} hitSlop={10} style={styles.newBtn}>
+          <Text style={[styles.newBtnText, { color: colors.primary }]}>＋</Text>
+        </Pressable>
       </View>
 
       {needKey && (
@@ -290,6 +312,16 @@ export default function ChatPage() {
           <Text style={styles.sendText}>发送</Text>
         </Pressable>
       </View>
+
+      {/* AI 弹选项问你：底部滑出的选择题，点选项即作为你的回复发出 */}
+      <PollSheet
+        msg={activePoll}
+        onAnswer={(o) => {
+          if (activePoll) dismissPoll(activePoll.id);
+          send(o);
+        }}
+        onDismiss={() => activePoll && dismissPoll(activePoll.id)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -308,8 +340,8 @@ const styles = StyleSheet.create({
   headerAvatar: { width: 42, height: 42, borderRadius: 21 },
   headerName: { fontSize: 17, fontWeight: '700' },
   headerStatus: { fontSize: 12, marginTop: 2 },
-  quietBox: { alignItems: 'center', gap: 2 },
-  quietLabel: { fontSize: 11 },
+  newBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  newBtnText: { fontSize: 26, lineHeight: 30, fontWeight: '600' },
   keyBanner: {
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -396,7 +428,7 @@ function MessageBubble({ item, companion, colors }: {
           <>
             <Pressable onPress={() => setShowThinking(!showThinking)} style={[styles.thinkingToggle, { borderColor: colors.line }]}>
               <Text style={[styles.thinkingToggleText, { color: colors.subtext }]}>
-                {showThinking ? '▼' : '▶'} 🤔 思考过程
+                {showThinking ? '▼' : '▶'} think
               </Text>
             </Pressable>
             {showThinking && (

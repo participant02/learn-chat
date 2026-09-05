@@ -21,6 +21,8 @@ export interface ScheduledProactive {
   deliverAt: number;
   /** expo-notifications 返回的通知 id，用于取消 */
   notifId: string;
+  /** 生成这条消息时的 AI 思考链（送达后在气泡里可展开看） */
+  thinking?: string;
 }
 
 const CHANNEL_ID = 'proactive';
@@ -107,6 +109,18 @@ export async function cancelProactiveNotification(notifId: string): Promise<void
     await Notifications.cancelScheduledNotificationAsync(notifId);
   } catch (e) {
     console.warn('[notifications] cancel failed', e);
+  }
+}
+
+/** 查询通知权限是否已授权（设置页展示用） */
+export async function getNotificationGranted(): Promise<boolean> {
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return true;
+  try {
+    const s = await Notifications.getPermissionsAsync();
+    return s.granted;
+  } catch (e) {
+    console.warn('[notifications] get permission failed', e);
+    return false;
   }
 }
 

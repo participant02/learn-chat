@@ -49,12 +49,14 @@ export const PERSONAS: PersonaDef[] = [
 
 export interface Companion {
   name: string;
-  avatar: string;
+  /** 远程 URL（string）或本地资源（require，number） */
+  avatar: string | number;
   /** 创建时输入：想让 AI 知道的记忆/背景（非必填），每次注入 system prompt 最前 */
   background?: string;
 }
 
+/** 默认伙伴：用户没起名/没选头像时的兜底形象 */
 export const DEFAULT_COMPANION: Companion = {
-  name: '',
-  avatar: PERSONAS[0].avatar,
+  name: '小雪',
+  avatar: require('../assets/avatar-default.png'),
 };

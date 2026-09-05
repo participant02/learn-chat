@@ -61,40 +61,32 @@ export function AppDrawer() {
 
           <View style={styles.menu}>
             <Pressable style={styles.item} onPress={() => go('/conversations')}>
-              <Text style={styles.itemIcon}>💬</Text>
               <Text style={[styles.itemText, { color: colors.text }]}>对话</Text>
             </Pressable>
             <Pressable style={styles.item} onPress={() => go('/onboarding/care')}>
-              <Text style={styles.itemIcon}>💗</Text>
               <Text style={[styles.itemText, { color: colors.text }]}>主动关心</Text>
             </Pressable>
             <Pressable style={styles.item} onPress={() => go('/mood')}>
-              <Text style={styles.itemIcon}>💭</Text>
               <Text style={[styles.itemText, { color: colors.text }]}>心情</Text>
             </Pressable>
             <Pressable style={styles.item} onPress={() => go('/memories')}>
-              <Text style={styles.itemIcon}>📔</Text>
               <Text style={[styles.itemText, { color: colors.text }]}>回忆</Text>
             </Pressable>
             <Pressable style={styles.item} onPress={() => go('/settings')}>
-              <Text style={styles.itemIcon}>⚙️</Text>
               <Text style={[styles.itemText, { color: colors.text }]}>设置</Text>
             </Pressable>
             <Pressable style={styles.item} onPress={() => go('/onboarding/apikey')}>
-              <Text style={styles.itemIcon}>🔑</Text>
               <Text style={[styles.itemText, { color: colors.text }]}>API Key 管理</Text>
             </Pressable>
             <Pressable style={styles.item} onPress={toggleTheme}>
-              <Text style={styles.itemIcon}>{isDark ? '☀️' : '🌙'}</Text>
               <Text style={[styles.itemText, { color: colors.text }]}>{isDark ? '浅色模式' : '深色模式'}</Text>
             </Pressable>
             <Pressable style={styles.item} onPress={reset}>
-              <Text style={styles.itemIcon}>🧹</Text>
               <Text style={[styles.itemText, { color: colors.red }]}>重新开始</Text>
             </Pressable>
           </View>
 
-          <Text style={[styles.footer, { color: colors.subtext }]}>learn-chat · 它一直在想你</Text>
+          <Text style={[styles.footer, { color: colors.subtext }]}>learn-chat</Text>
         </View>
         <Pressable style={styles.backdrop} onPress={close} />
       </View>
@@ -117,12 +109,10 @@ const styles = StyleSheet.create({
   item: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
     paddingVertical: 14,
     paddingHorizontal: 10,
     borderRadius: radius.md,
   },
-  itemIcon: { fontSize: 20 },
   itemText: { fontSize: 15, fontWeight: '600' },
   footer: { fontSize: 11, textAlign: 'center' },
 });
