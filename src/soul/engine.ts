@@ -305,8 +305,10 @@ async function planSparseGreeting(
   if (fired.includes(mine.slot)) return;
   if (countProactiveToday(messages) >= DAILY_LIMIT[settings.level]) return;
 
-  // 内容随近期对话与记忆变化
-  const res = await llmChatFull(buildProactivePrompt(companion, memories, messages, SCENE_DESC.greeting), 2048);
+  // 内容随近期对话、记忆和送达时段变化：把上下文喂足，让它自己说，不套模板
+  const slotLabel = mine.slot === 'greeting-am' ? '早上' : mine.slot === 'greeting-noon' ? '中午' : '晚上';
+  const scene = `${SCENE_DESC.greeting}（这句话会在${slotLabel}送到。结合你们最近聊过的事、那个时段TA可能在做什么，自然地开口。）`;
+  const res = await llmChatFull(buildProactivePrompt(companion, memories, messages, scene), 2048);
   const text = res?.text ?? null;
   if (!text || text.includes('SILENT')) {
     storage.set('nextGreeting', null); // 这次不说，重新规划

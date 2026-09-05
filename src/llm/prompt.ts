@@ -205,32 +205,25 @@ export function buildDistillPrompt(userText: string): LlmMessage[] {
 }
 
 /**
- * 离开后的情绪分诊：看完刚结束的对话，由模型决定
- * ① 要不要回访 ② 多久之后发 ③ 发什么（≤30 字）
- * 难过 → 3~4 分钟内赶到；平和收尾 → 2~4 小时后轻回访；明确道别 → 不去打扰
+ * 离开后的情绪分诊：看完刚结束的对话，由模型决定 ① 要不要回访 ② 多久之后发。
+ * 措辞不走模板：人设、相关记忆、最近 15 轮对话原文全部注入，
+ * 再告诉它对方此刻的状态和当下时段，让它按自己的性子说那句话。
  */
 export function buildFollowupTriagePrompt(companion: Companion, memories: Memory[], history: ChatMessage[]): LlmMessage[] {
-  const recent = history.slice(-10);
+  const recent = history.slice(-15);
   const lastUser = [...recent].reverse().find((m) => m.role === 'user')?.text ?? '';
   const convoText = recent.map((m) => `${m.role === 'user' ? 'TA' : '你'}：${m.text}`).join('\n');
+  const hour = new Date().getHours();
+  const partOfDay = hour < 6 ? '深夜' : hour < 11 ? '早上' : hour < 14 ? '中午' : hour < 18 ? '下午' : '晚上';
   return [
     { role: 'system', content: buildSystemPrompt(companion, retrieveMemories(memories, lastUser)) },
     {
       role: 'user',
       content:
-        `（刚结束的这段对话：\n${convoText}\n\n现在TA离开对话框了。请你判断：要不要在TA离开后主动发一条关心的话？\n` +
+        `（你们刚刚聊了这些：\n${convoText}\n\n现在是${partOfDay}，TA放下手机离开对话框了。你看着上面这些话，感受TA此刻的状态，然后决定：过一会儿要不要主动给TA发一句话？\n` +
         '只输出 JSON，不要任何其他文字。格式：{"care":true,"delayMinutes":数字,"text":"要发的话"} 或 {"care":false}\n' +
-        '判断标准：\n' +
-        '- TA此刻难过、焦虑、低落、委屈 → care:true，delayMinutes 取 3~4（尽快陪着）\n' +
-        '- 聊得平和自然收尾，或话题还没聊完 → care:true，delayMinutes 取 120~240，可以轻轻接住刚才的话题\n' +
-        '- TA明确说要去睡了、去忙了、道别了，或这轮对话很短很平常 → care:false\n' +
-        'text 的措辞标准（最重要，逐条遵守）：\n' +
-        '- 不超过30字，像当面轻声说的一句话，不是短信模板\n' +
-        '- 不用问句（不写"你还好吗？""在干嘛？"），就是一句陈述的关心\n' +
-        '- 不用"我一直很担心你""你要坚强""加油"这类过重或口号式的话\n' +
-        '- 不出现"AI""系统""记得""我之前说过"这类词\n' +
-        '- 好的样子："到家了煮点热的吃，我在。" / "那件事不急，慢慢来。"\n' +
-        '- 坏的样子："你感觉好些了吗？" / "我一直都在担心你的情况！" / "加油，我相信你！"）',
+        '什么时候发：TA难过、焦虑、低落 → 3~4，尽快陪着；平和收尾、话题还没聊完 → 120~240，过一阵再轻轻接住；TA明确道别、说去睡了，或这轮对话很短很平常 → false，不打扰。\n' +
+        'text 怎么说：不要套任何模板，不要模仿任何范例。看着上面的对话，想想这条话到的时候TA在做什么、需要什么，然后用你自己的性子，说你那一刻真正想说的那一句。短、轻，陈述，不问问题。）',
     },
   ];
 }
