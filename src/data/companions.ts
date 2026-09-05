@@ -58,5 +58,5 @@ export interface Companion {
 /** 默认伙伴：用户没起名/没选头像时的兜底形象 */
 export const DEFAULT_COMPANION: Companion = {
   name: '小雪',
-  avatar: require('../assets/avatar-default.png'),
+  avatar: require('../../assets/avatar-default.png'),
 };
