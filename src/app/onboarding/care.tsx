@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, Switch, Platform } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, Platform } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,14 +10,11 @@ import { useStorage } from '@/hooks/use-storage';
 import { ensureNotificationPermission } from '@/notifications';
 import { onCareSettingsChanged } from '@/soul/engine';
 
-const LEVELS = [
-  { key: 'low', label: '安静一点', desc: '每天最多 1 条，只挑重要的说' },
-  { key: 'medium', label: '刚刚好', desc: '每天最多 3 条，关心但不打扰' },
-  { key: 'high', label: '黏人一点', desc: '每天最多 6 条，经常来陪你' },
-] as const;
-
-const HOURS = [7, 8, 9, 21, 22, 23];
-
+/**
+ * 首次进入的主动关心设置：只问一件事——什么时候别打扰。
+ * 主动频率、问候时段、情绪关怀都不在这里问：走 CareSettings 默认值
+ * （中等频率每天 3 条、早 8 晚 22、情绪关怀开），分寸由它自己拿捏。
+ */
 export default function CareSettingsPage() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -26,10 +23,8 @@ export default function CareSettingsPage() {
   const [picking, setPicking] = useState<'dndStart' | 'dndEnd' | null>(null);
   const onboarded = storage.get<boolean>('onboarded', false);
 
-  const patch = (p: Partial<CareSettings>) => setSettings({ ...settings, ...p });
-
   const applyDnd = (key: 'dndStart' | 'dndEnd', hour: number) => {
-    patch(key === 'dndStart' ? { dndStart: hour } : { dndEnd: hour });
+    setSettings({ ...settings, [key]: hour });
     void onCareSettingsChanged(); // 勿扰变了：待发项全部重新钳制时间
   };
 
@@ -56,82 +51,13 @@ export default function CareSettingsPage() {
       </View>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 22 }}>
         <View style={{ gap: 8 }}>
-          <Text style={[s.title, { color: colors.text }]}>希望它多主动？</Text>
-          <Text style={[s.sub, { color: colors.subtext }]}>它会很想你，但分寸由你定</Text>
+          <Text style={[s.title, { color: colors.text }]}>什么时候别打扰你？</Text>
+          <Text style={[s.sub, { color: colors.subtext }]}>
+            它会主动来找你，但分寸它自己掂量。你只需要划一段安静时间，这段时间里它绝不出声。
+          </Text>
         </View>
 
-        <View style={{ gap: 10 }}>
-          {LEVELS.map((l) => {
-            const active = settings.level === l.key;
-            return (
-              <Pressable
-                key={l.key}
-                style={[
-                  s.levelCard,
-                  { backgroundColor: colors.card, ...shadow },
-                  active && { borderColor: colors.primary, backgroundColor: colors.primarySoft },
-                ]}
-                onPress={() => patch({ level: l.key })}
-              >
-                <Text style={[s.levelLabel, { color: colors.text }, active && { color: colors.primary }]}>{l.label}</Text>
-                <Text style={[s.levelDesc, { color: colors.subtext }]}>{l.desc}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={s.section}>
-          <Text style={[s.label, { color: colors.text }]}>早安问候 · {settings.morningHour}:00</Text>
-          <View style={s.hourRow}>
-            {HOURS.slice(0, 3).map((h) => (
-              <Pressable
-                key={h}
-                style={[
-                  s.hourChip,
-                  { backgroundColor: colors.card, borderColor: colors.line },
-                  settings.morningHour === h && { backgroundColor: colors.primary, borderColor: colors.primary },
-                ]}
-                onPress={() => patch({ morningHour: h })}
-              >
-                <Text style={[s.hourText, { color: colors.text }, settings.morningHour === h && { color: '#fff' }]}>{h}:00</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        <View style={s.section}>
-          <Text style={[s.label, { color: colors.text }]}>晚安陪伴 · {settings.nightHour}:00</Text>
-          <View style={s.hourRow}>
-            {HOURS.slice(3).map((h) => (
-              <Pressable
-                key={h}
-                style={[
-                  s.hourChip,
-                  { backgroundColor: colors.card, borderColor: colors.line },
-                  settings.nightHour === h && { backgroundColor: colors.primary, borderColor: colors.primary },
-                ]}
-                onPress={() => patch({ nightHour: h })}
-              >
-                <Text style={[s.hourText, { color: colors.text }, settings.nightHour === h && { color: '#fff' }]}>{h}:00</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        <View style={[s.switchRow, { backgroundColor: colors.card, ...shadow }]}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={[s.label, { color: colors.text }]}>情绪关怀</Text>
-            <Text style={[s.sub, { color: colors.subtext }]}>察觉你难过时，过一会儿再回来看看你</Text>
-          </View>
-          <Switch
-            value={settings.emotionCare}
-            onValueChange={(v) => patch({ emotionCare: v })}
-            trackColor={{ true: colors.primary, false: colors.line }}
-            thumbColor="#fff"
-          />
-        </View>
-
-        <View style={[s.switchRow, { backgroundColor: colors.card, ...shadow }]}>
+        <View style={[s.dndCard, { backgroundColor: colors.card, ...shadow }]}>
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={[s.label, { color: colors.text }]}>勿扰时段</Text>
             <Text style={[s.sub, { color: colors.subtext }]}>这段时间它不打扰你（可跨深夜，如 23 点到 8 点）</Text>
@@ -198,27 +124,22 @@ const s = StyleSheet.create({
   topTitle: { fontSize: 17, fontWeight: '700' },
   title: { fontSize: 24, fontWeight: '700' },
   sub: { fontSize: 13, lineHeight: 19 },
-  section: { gap: 10 },
   label: { fontSize: 15, fontWeight: '600' },
-  levelCard: {
-    borderRadius: radius.md,
-    padding: 16,
-    gap: 4,
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  levelLabel: { fontSize: 16, fontWeight: '700' },
-  levelDesc: { fontSize: 13 },
-  hourRow: { flexDirection: 'row', gap: 10 },
   hourChip: {
-    flex: 1,
     borderRadius: radius.full,
-    paddingVertical: 10,
-    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderWidth: 1,
   },
-  hourText: { fontSize: 14, fontWeight: '600' },
+  hourText: { fontSize: 13, fontWeight: '600' },
   hourGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  dndCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: radius.md,
+    padding: 16,
+    gap: 12,
+  },
   dndTime: {
     borderRadius: radius.full,
     paddingHorizontal: 12,
@@ -227,13 +148,6 @@ const s = StyleSheet.create({
   },
   dndTimeText: { fontSize: 13, fontWeight: '700' },
   dndDash: { fontSize: 13, fontWeight: '600' },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: radius.md,
-    padding: 16,
-    gap: 12,
-  },
   btn: {
     borderRadius: radius.full,
     paddingVertical: 16,

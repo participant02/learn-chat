@@ -15,7 +15,17 @@
         "backgroundColor": "#ffffff"
       }
     },
-    "plugins": ["expo-notifications"],
+    "plugins": [
+      "expo-notifications",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#ffffff",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 150
+        }
+      ]
+    ],
     "web": {}
   }
 }

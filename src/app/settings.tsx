@@ -25,12 +25,6 @@ import { storage } from '@/utils/storage';
 import { onCareSettingsChanged } from '@/soul/engine';
 import { getNotificationGranted, ScheduledProactive } from '@/notifications';
 
-const LEVELS = [
-  { key: 'low', label: '安静一点' },
-  { key: 'medium', label: '刚刚好' },
-  { key: 'high', label: '黏人一点' },
-] as const;
-
 export default function SettingsPage() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -197,57 +191,6 @@ export default function SettingsPage() {
         {/* 主动关心 */}
         <View style={[styles.card, { backgroundColor: colors.card, ...shadow }]}>
           <Text style={[styles.cardTitle, { color: colors.text }]}>💭 主动关心</Text>
-          <View style={styles.levelRow}>
-            {LEVELS.map((l) => {
-              const active = settings.level === l.key;
-              return (
-                <Pressable
-                  key={l.key}
-                  style={[styles.levelChip, { backgroundColor: colors.bg, borderColor: colors.line }, active && { backgroundColor: colors.primary, borderColor: colors.primary }]}
-                  onPress={() => patch({ level: l.key })}
-                >
-                  <Text style={[styles.levelText, { color: colors.text }, active && { color: '#fff' }]}>{l.label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <View style={styles.switchRow}>
-            <Text style={[styles.switchLabel, { color: colors.text }]}>早安问候 · {settings.morningHour}:00</Text>
-            <View style={styles.hourRow}>
-              {[7, 8, 9].map((h) => (
-                <Pressable
-                  key={h}
-                  style={[styles.hourChip, { backgroundColor: colors.bg, borderColor: colors.line }, settings.morningHour === h && { backgroundColor: colors.primary, borderColor: colors.primary }]}
-                  onPress={() => patch({ morningHour: h })}
-                >
-                  <Text style={[styles.hourText, { color: colors.text }, settings.morningHour === h && { color: '#fff' }]}>{h}点</Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-          <View style={styles.switchRow}>
-            <Text style={[styles.switchLabel, { color: colors.text }]}>晚安陪伴 · {settings.nightHour}:00</Text>
-            <View style={styles.hourRow}>
-              {[21, 22, 23].map((h) => (
-                <Pressable
-                  key={h}
-                  style={[styles.hourChip, { backgroundColor: colors.bg, borderColor: colors.line }, settings.nightHour === h && { backgroundColor: colors.primary, borderColor: colors.primary }]}
-                  onPress={() => patch({ nightHour: h })}
-                >
-                  <Text style={[styles.hourText, { color: colors.text }, settings.nightHour === h && { color: '#fff' }]}>{h}点</Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-          <View style={styles.switchLine}>
-            <Text style={[styles.switchLabel, { color: colors.text }]}>情绪关怀</Text>
-            <Switch
-              value={settings.emotionCare}
-              onValueChange={(v) => patch({ emotionCare: v })}
-              trackColor={{ true: colors.primary, false: colors.line }}
-              thumbColor="#fff"
-            />
-          </View>
           <View style={styles.switchLine}>
             <Text style={[styles.switchLabel, { color: colors.text }]}>安静模式（暂停主动消息）</Text>
             <Switch
@@ -363,27 +306,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   testBtnText: { fontSize: 14, fontWeight: '700' },
-  levelRow: { flexDirection: 'row', gap: 8 },
-  levelChip: {
-    flex: 1,
-    borderRadius: radius.full,
-    paddingVertical: 10,
-    alignItems: 'center',
-    borderWidth: 1,
-  },
-  levelActive: {},
-  levelText: { fontSize: 13, fontWeight: '600' },
-  switchRow: { gap: 8 },
   switchLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   switchLabel: { fontSize: 14, fontWeight: '600', flex: 1 },
-  hourRow: { flexDirection: 'row', gap: 8 },
   hourChip: {
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: radius.full,
     borderWidth: 1,
   },
-  hourActive: {},
   hourText: { fontSize: 12, fontWeight: '600' },
   hourGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   dndTime: {
