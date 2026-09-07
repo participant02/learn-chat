@@ -133,3 +133,13 @@ export function onNotificationTap(handler: (id?: string) => void): () => void {
   });
   return () => sub.remove();
 }
+
+/**
+ * 前台到达监听：App 正开着时调度通知到点响了，横幅照弹，
+ * 同时让业务层立刻把这条消息送达进对话（不等用户点通知或重进页面）。
+ */
+export function onNotificationArrived(handler: () => void): () => void {
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return () => {};
+  const sub = Notifications.addNotificationReceivedListener(() => handler());
+  return () => sub.remove();
+}

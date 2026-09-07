@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import { AppDrawer } from '@/components/AppDrawer';
-import { initNotifications, onNotificationTap, ensureNotificationPermission } from '@/notifications';
+import { initNotifications, onNotificationTap, onNotificationArrived, ensureNotificationPermission } from '@/notifications';
 import { deliverScheduled } from '@/soul/engine';
 
 type WebRuntimeGlobal = typeof globalThis & {
@@ -119,10 +119,17 @@ export default function RootLayout() {
   // 启动即请求通知权限——主动消息全靠系统通知送达，权限没给就全链路哑火
   useEffect(() => {
     void initNotifications().then(() => ensureNotificationPermission());
-    const off = onNotificationTap(() => {
+    const offTap = onNotificationTap(() => {
       void deliverScheduled();
     });
-    return off;
+    // App 正开着时通知到点：横幅照弹，同时立刻把消息写进对话
+    const offArrived = onNotificationArrived(() => {
+      void deliverScheduled();
+    });
+    return () => {
+      offTap();
+      offArrived();
+    };
   }, []);
 
   return (

@@ -24,6 +24,7 @@ import {
   runProactiveEngine,
   scheduleEmotionFollowup,
   cancelPendingForConversation,
+  deliverScheduled,
 } from '@/soul/engine';
 import { openDrawer } from '@/components/AppDrawer';
 import { PollSheet } from '@/components/PollSheet';
@@ -204,9 +205,11 @@ export default function ChatPage() {
 
   // 离开聊天页 / App 退到后台：让 AI 看看刚结束的对话，决定要不要回访
   // （伤心 → 3~4 分钟内赶到；平和 → 2~4 小时后轻回访；道别 → 不打扰）
+  // 回到前台：把后台期间到点的主动消息立刻送达进对话（哪怕用户没点通知）
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background') void scheduleEmotionFollowup();
+      if (state === 'active') void deliverScheduled();
     });
     return () => {
       sub.remove();
