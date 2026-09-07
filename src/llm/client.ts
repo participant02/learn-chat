@@ -71,8 +71,12 @@ export interface LlmResult {
  * 完整版 chat：同时带回正文与思考链。
  * 超时 90 秒——主动消息走深度思考时常超过 20 秒，旧超时会把思考中的请求
  * 直接掐断并静默丢弃，导致主动消息永远排不上（已修复）。
+ *
+ * maxTokens 默认 8192：DeepSeek 思考模式下思维链和正文**共享**这个预算，
+ * 2048 会被思考吃光导致正文截断甚至为空（主动消息、回访全部静默失败）。
+ * 8192 = 旧版 deepseek-chat 的官方上限，V4 系列（384K 上限）也兼容。
  */
-export async function llmChatFull(messages: LlmMessage[], maxTokens = 2048, thinking = true): Promise<LlmResult | null> {
+export async function llmChatFull(messages: LlmMessage[], maxTokens = 8192, thinking = true): Promise<LlmResult | null> {
   const cfg = getLlmConfig();
   if (!cfg) return null;
   try {
@@ -118,7 +122,7 @@ export async function llmChatFull(messages: LlmMessage[], maxTokens = 2048, thin
 }
 
 /** 只取正文的便捷封装 */
-export async function llmChat(messages: LlmMessage[], maxTokens = 2048, thinking = true): Promise<string | null> {
+export async function llmChat(messages: LlmMessage[], maxTokens = 8192, thinking = true): Promise<string | null> {
   const r = await llmChatFull(messages, maxTokens, thinking);
   return r?.text ?? null;
 }
@@ -132,7 +136,7 @@ export function llmChatStream(
   messages: LlmMessage[],
   onDelta: (delta: string) => void,
   onThinking?: (thinking: string) => void,
-  maxTokens = 4096,
+  maxTokens = 8192,
   thinking = true
 ): Promise<{ text: string | null; thinking: string | null }> {
   const cfg = getLlmConfig();

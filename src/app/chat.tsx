@@ -52,9 +52,14 @@ function parsePoll(text: string): { clean: string; poll?: { question: string; op
 /** 对话后异步提炼记忆：值得记住的事写入回忆库 */
 async function distillMemory(userText: string) {
   try {
-    const raw = await llmChat(buildDistillPrompt(userText), 2048);
+    // 纯机械的 JSON 提炼任务：关思考（思维链会挤占输出预算导致 JSON 截断丢失记忆），
+    // 陪伴对话的深度思考不受影响
+    const raw = await llmChat(buildDistillPrompt(userText), 2048, false);
     if (!raw) return;
-    const json = JSON.parse(raw.replace(/```json|```/g, '').trim());
+    const cleaned = raw.replace(/```json|```/g, '').trim();
+    // 模型偶尔在 JSON 前后带闲话：抠出第一个 {...} 再解析，别整段失败
+    const braceMatch = cleaned.match(/\{[\s\S]*\}/);
+    const json = JSON.parse(braceMatch ? braceMatch[0] : cleaned);
     if (!json?.remember || !json.title) return;
     const memories = storage.get<Memory[]>('memories', []);
     const memory: Memory = {

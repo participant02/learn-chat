@@ -60,6 +60,17 @@ const CORE_SYSTEM_PROMPT = `你是"learn-chat"里住着的一个陪伴者。对�
 // 记忆检索 —— 按关键词匹配，只注入相关部分
 // ═══════════════════════════════════════════════════════════════
 
+// 泛用功能词双字组：参与匹配只会误召回（谁的话里都有"今天""怎么"，
+// 撞上记忆里任何一个"今天"就把不相干的记忆硬提出来，反而毁掉"被记住"的感觉）
+const STOPWORD_BIGRAMS = new Set([
+  '今天', '明天', '昨天', '现在', '时候', '怎么', '什么', '为什', '为什么',
+  '可以', '觉得', '知道', '有点', '一个', '我们', '你们', '他们', '她们',
+  '真的', '还是', '因为', '所以', '但是', '如果', '这个', '那个', '的话',
+  '自己', '已经', '应该', '可能', '不是', '没有', '这样', '那样', '然后',
+  '其实', '一下', '一些', '这么', '那么', '干什', '哈哈', '呵呵', '嗯嗯',
+  '好的', '好吧', '怎么说', '什么样',
+]);
+
 /**
  * 按关键词检索与当前话题相关的记忆。
  * 用用户消息中的关键词匹配记忆的标题和详情。
@@ -67,7 +78,8 @@ const CORE_SYSTEM_PROMPT = `你是"learn-chat"里住着的一个陪伴者。对�
  *
  * 原则：宁可漏提，不可硬提。
  * - 没有用户消息（开场白等）→ 不召回，避免没话找话式的刻意回忆
- * - 匹配不够强 → 不召回，只把高置信度的相关记忆交给模型
+ * - 泛用词（停用表）不参与匹配；实义词命中一次即可召回，
+ *   命中在标题上额外加权——标题就是这条记忆的主题
  */
 export function retrieveMemories(memories: Memory[], userText: string, limit = 4): Memory[] {
   if (!memories.length) return [];
@@ -77,7 +89,7 @@ export function retrieveMemories(memories: Memory[], userText: string, limit = 4
   const keywords: string[] = [];
   for (let i = 0; i < userText.length - 1; i++) {
     const bigram = userText.slice(i, i + 2);
-    if (/[一-龥]{2}/.test(bigram)) keywords.push(bigram);
+    if (/[一-龥]{2}/.test(bigram) && !STOPWORD_BIGRAMS.has(bigram)) keywords.push(bigram);
     if (i < userText.length - 2) {
       const trigram = userText.slice(i, i + 3);
       if (/[一-龥]{3}/.test(trigram)) keywords.push(trigram);
@@ -91,14 +103,15 @@ export function retrieveMemories(memories: Memory[], userText: string, limit = 4
     const hay = `${m.title} ${m.detail}`;
     for (const kw of uniqueKeywords) {
       if (hay.includes(kw)) {
-        score += kw.length; // 长词匹配加权更高
+        score += kw.length;              // 长词匹配加权更高
+        if (m.title.includes(kw)) score += 3; // 命中标题 = 这条记忆讲的就是它
       }
     }
     return { m, score };
   });
 
   return scored
-    .filter((x) => x.score >= 3) // 至少命中一个三字词（或多个词），单个常见双字词不足以召回，避免误提
+    .filter((x) => x.score >= 2) // 一个实义双字词命中即可；停用词已被过滤，剩下的命中都是真相关
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((x) => x.m);
