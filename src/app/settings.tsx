@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, radius } from '@/constants/theme';
 import { useStorage } from '@/hooks/use-storage';
 import { Companion, DEFAULT_COMPANION } from '@/data/companions';
-import { CareSettings, DEFAULT_SETTINGS } from '@/data/mock';
+import { CareSettings, DEFAULT_SETTINGS, Conversation } from '@/data/mock';
 import { LLM_PROVIDERS, LlmConfig, probeLlm, getLlmConfig } from '@/llm/client';
 import { storage } from '@/utils/storage';
 import { onCareSettingsChanged } from '@/soul/engine';
@@ -29,8 +29,30 @@ export default function SettingsPage() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, isDark, toggleTheme, shadow } = useTheme();
-  const [companion] = useStorage<Companion>('companion', DEFAULT_COMPANION);
+  const [globalCompanion, setGlobalCompanion] = useStorage<Companion>('companion', DEFAULT_COMPANION);
+  const [conversations, setConversations] = useStorage<Conversation[]>('conversations', []);
   const [settings, setSettings] = useStorage<CareSettings>('settings', DEFAULT_SETTINGS);
+
+  // 聊天页与主动引擎的权威人设是对话内嵌的 companion 快照，设置页展示/编辑的就是它
+  const activeId = storage.get<string>('activeId', '');
+  const activeConv =
+    conversations.find((c) => c.id === activeId) ?? conversations[conversations.length - 1];
+  const companion = activeConv?.companion ?? globalCompanion;
+
+  // 背景记忆编辑：对话快照 + 全局 companion 两处都写，聊天和引擎立刻同步
+  const [editingBg, setEditingBg] = useState(false);
+  const [bgDraft, setBgDraft] = useState('');
+
+  const saveBackground = () => {
+    const updated: Companion = { ...companion, background: bgDraft.trim() || undefined };
+    setGlobalCompanion(updated);
+    if (activeConv) {
+      setConversations(
+        conversations.map((c) => (c.id === activeConv.id ? { ...c, companion: updated } : c))
+      );
+    }
+    setEditingBg(false);
+  };
 
   const saved = getLlmConfig();
   const [provider, setProvider] = useState(saved?.provider ?? LLM_PROVIDERS[0].key);
@@ -93,17 +115,48 @@ export default function SettingsPage() {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 20, gap: 18 }} showsVerticalScrollIndicator={false}>
-        {/* 伙伴信息 */}
+        {/* 伙伴信息（背景记忆 = 创建时设定，每段对话都会注入提示词） */}
         <View style={[styles.card, { backgroundColor: colors.card, ...shadow }]}>
           <View style={styles.companionRow}>
             <Image source={companion.avatar} style={[styles.avatar, { backgroundColor: colors.line }]} contentFit="cover" />
             <View style={{ flex: 1 }}>
               <Text style={[styles.companionName, { color: colors.text }]}>{companion.name}</Text>
-              <Text style={[styles.companionMeta, { color: colors.subtext }]} numberOfLines={1}>
+              <Text style={[styles.companionMeta, { color: colors.subtext }]} numberOfLines={editingBg ? undefined : 1}>
                 {companion.background ? companion.background : '你的陪伴伙伴'}
               </Text>
             </View>
+            <Pressable
+              style={[styles.bgEditBtn, { backgroundColor: colors.bg, borderColor: colors.line }]}
+              onPress={() => {
+                setBgDraft(companion.background ?? '');
+                setEditingBg(!editingBg);
+              }}
+            >
+              <Text style={[styles.bgEditBtnText, { color: colors.primary }]}>{editingBg ? '收起' : '改设定'}</Text>
+            </Pressable>
           </View>
+          {editingBg && (
+            <>
+              <TextInput
+                style={[styles.bgInput, { backgroundColor: colors.bg, color: colors.text, borderColor: colors.primary }]}
+                placeholder="想让它知道什么？（经历、习惯、重要的人和事）"
+                placeholderTextColor={colors.subtext}
+                value={bgDraft}
+                onChangeText={setBgDraft}
+                multiline
+                maxLength={500}
+                autoFocus
+              />
+              <View style={styles.bgBtnRow}>
+                <Text style={[styles.bgHint, { color: colors.subtext }]}>
+                  每段对话它都带着这个设定 · {bgDraft.length}/500
+                </Text>
+                <Pressable style={[styles.bgSaveBtn, { backgroundColor: colors.primary }]} onPress={saveBackground}>
+                  <Text style={styles.bgSaveText}>保存</Text>
+                </Pressable>
+              </View>
+            </>
+          )}
         </View>
 
         {/* API Key */}
@@ -284,6 +337,21 @@ const styles = StyleSheet.create({
   avatar: { width: 56, height: 56, borderRadius: 28 },
   companionName: { fontSize: 17, fontWeight: '700' },
   companionMeta: { fontSize: 13, marginTop: 3 },
+  bgEditBtn: { borderRadius: radius.full, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1 },
+  bgEditBtnText: { fontSize: 12, fontWeight: '700' },
+  bgInput: {
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
+    borderWidth: 1,
+    minHeight: 90,
+    textAlignVertical: 'top',
+  },
+  bgBtnRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  bgHint: { flex: 1, fontSize: 11 },
+  bgSaveBtn: { borderRadius: radius.full, paddingHorizontal: 22, paddingVertical: 9 },
+  bgSaveText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   providerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   providerChip: {
     borderRadius: radius.full,

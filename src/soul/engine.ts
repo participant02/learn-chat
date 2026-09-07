@@ -508,13 +508,15 @@ export async function runProactiveEngine(): Promise<void> {
     if (!getLlmConfig()) return;
 
     const settings = storage.get<CareSettings>('settings', DEFAULT_SETTINGS);
-    const companion = storage.get<Companion>('companion', DEFAULT_COMPANION);
     const memories = storage.get<Memory[]>('memories', []);
     const conversations = storage.get<Conversation[]>('conversations', []);
     const activeId = storage.get<string>('activeId', '');
 
     const conv = conversations.find((c) => c.id === activeId) ?? conversations[0];
     if (!conv) return;
+
+    // 人设权威 = 对话内嵌快照（和聊天页一致），全局 companion 只作兜底
+    const companion = conv.companion ?? storage.get<Companion>('companion', DEFAULT_COMPANION);
 
     const messages = conv.messages ?? [];
 

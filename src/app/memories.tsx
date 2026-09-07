@@ -29,6 +29,7 @@ export default function MemoriesPage() {
   const [memories, setMemories] = useStorage<Memory[]>('memories', []);
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Memory | null>(null);
   const [draft, setDraft] = useState('');
 
   const filtered = memories.filter(
@@ -50,10 +51,40 @@ export default function MemoriesPage() {
     setAdding(false);
   };
 
+  /** 就地编辑：改完只动 title/detail，分类、追问计划这些原样保留 */
+  const saveEdit = () => {
+    const text = draft.trim();
+    if (!text || !editing) return;
+    setMemories(
+      memories.map((m) =>
+        m.id === editing.id
+          ? { ...m, title: text.length > 12 ? text.slice(0, 12) : text, detail: text }
+          : m
+      )
+    );
+    setDraft('');
+    setEditing(null);
+  };
+
   const remove = (id: string) => {
     Alert.alert('删除这条回忆？', '它会忘记这件事', [
       { text: '取消', style: 'cancel' },
       { text: '删除', style: 'destructive', onPress: () => setMemories(memories.filter((m) => m.id !== id)) },
+    ]);
+  };
+
+  const openMenu = (m: Memory) => {
+    Alert.alert(m.title, '这条回忆你想怎么处理？', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '编辑',
+        onPress: () => {
+          setAdding(false);
+          setEditing(m);
+          setDraft(m.detail);
+        },
+      },
+      { text: '删除', style: 'destructive', onPress: () => remove(m.id) },
     ]);
   };
 
@@ -66,7 +97,7 @@ export default function MemoriesPage() {
           </Pressable>
           <Text style={[s.pageTitle, { color: colors.text }]}>回忆</Text>
         </View>
-        <Text style={[s.sub, { color: colors.subtext }]}>它记住的关于你的一切，你都可以查看和修改</Text>
+        <Text style={[s.sub, { color: colors.subtext }]}>它记住的关于你的一切 · 长按可编辑或删除</Text>
       </View>
 
       <View style={s.searchRow}>
@@ -77,7 +108,14 @@ export default function MemoriesPage() {
           value={query}
           onChangeText={setQuery}
         />
-        <Pressable style={[s.addBtn, { backgroundColor: colors.primary }]} onPress={() => setAdding(!adding)}>
+        <Pressable
+          style={[s.addBtn, { backgroundColor: colors.primary }]}
+          onPress={() => {
+            setEditing(null);
+            setDraft('');
+            setAdding(!adding);
+          }}
+        >
           <Text style={s.addBtnText}>{adding ? '取消' : '+ 记录'}</Text>
         </Pressable>
       </View>
@@ -98,6 +136,36 @@ export default function MemoriesPage() {
         </View>
       )}
 
+      {editing && (
+        <View style={s.addBox}>
+          <Text style={[s.editingHint, { color: colors.subtext }]}>正在改「{editing.title}」</Text>
+          <TextInput
+            style={[s.addInput, { backgroundColor: colors.card, color: colors.text, borderColor: colors.primary }]}
+            placeholder="改成什么？"
+            placeholderTextColor={colors.subtext}
+            value={draft}
+            onChangeText={setDraft}
+            multiline
+            autoFocus
+          />
+          <View style={s.editBtnRow}>
+            <Pressable
+              style={[s.saveBtn, { flex: 1, backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.line }]}
+              onPress={() => { setEditing(null); setDraft(''); }}
+            >
+              <Text style={[s.saveBtnText, { color: colors.subtext }]}>取消</Text>
+            </Pressable>
+            <Pressable
+              style={[s.saveBtn, { flex: 2, backgroundColor: colors.primary }, !draft.trim() && { opacity: 0.5 }]}
+              onPress={saveEdit}
+              disabled={!draft.trim()}
+            >
+              <Text style={s.saveBtnText}>保存修改</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
       <FlatList
         data={filtered}
         keyExtractor={(m) => m.id}
@@ -106,7 +174,7 @@ export default function MemoriesPage() {
           const meta = CATEGORY[item.category];
           const pending = item.followUpAt && !item.followUpDone;
           return (
-            <Pressable style={[s.card, { backgroundColor: colors.card, ...shadow }]} onLongPress={() => remove(item.id)}>
+            <Pressable style={[s.card, { backgroundColor: colors.card, ...shadow }]} onLongPress={() => openMenu(item)}>
               <View style={s.cardHeader}>
                 <View style={[s.tag, { backgroundColor: meta.color + '22' }]}>
                   <Text style={[s.tagText, { color: meta.color }]}>
@@ -176,6 +244,8 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   saveBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  editingHint: { fontSize: 12 },
+  editBtnRow: { flexDirection: 'row', gap: 10 },
   card: { borderRadius: radius.lg, padding: 16, gap: 8 },
   cardHeader: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   tag: { borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 3 },
