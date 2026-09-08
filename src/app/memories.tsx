@@ -116,7 +116,7 @@ export default function MemoriesPage() {
             setAdding(!adding);
           }}
         >
-          <Text style={s.addBtnText}>{adding ? '取消' : '+ 记录'}</Text>
+          <Text style={[s.addBtnText, { color: colors.onPrimary }]}>{adding ? '取消' : '+ 记录'}</Text>
         </Pressable>
       </View>
 
@@ -131,7 +131,7 @@ export default function MemoriesPage() {
             multiline
           />
           <Pressable style={[s.saveBtn, { backgroundColor: colors.primary }]} onPress={add}>
-            <Text style={s.saveBtnText}>存进回忆</Text>
+            <Text style={[s.saveBtnText, { color: colors.onPrimary }]}>存进回忆</Text>
           </Pressable>
         </View>
       )}
@@ -160,7 +160,7 @@ export default function MemoriesPage() {
               onPress={saveEdit}
               disabled={!draft.trim()}
             >
-              <Text style={s.saveBtnText}>保存修改</Text>
+              <Text style={[s.saveBtnText, { color: colors.onPrimary }]}>保存修改</Text>
             </Pressable>
           </View>
         </View>
@@ -228,7 +228,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 16,
     justifyContent: 'center',
   },
-  addBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  addBtnText: { fontSize: 14, fontWeight: '700' },
   addBox: { marginHorizontal: 20, marginTop: 12, gap: 10 },
   addInput: {
     borderRadius: radius.md,
@@ -243,7 +243,7 @@ const s = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
   },
-  saveBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  saveBtnText: { fontSize: 14, fontWeight: '700' },
   editingHint: { fontSize: 12 },
   editBtnRow: { flexDirection: 'row', gap: 10 },
   card: { borderRadius: radius.lg, padding: 16, gap: 8 },

@@ -8,6 +8,8 @@ export const lightColors = {
   bg: '#FFFFFF',
   card: '#F8F8F8',
   primary: '#1A1A1A',
+  /** 主色底上的文字/图标色（深色模式 primary 是白色，按钮字必须反色） */
+  onPrimary: '#FFFFFF',
   primarySoft: '#F0F0F0',
   accent: '#E8E8E8',
   text: '#1A1A1A',
@@ -24,6 +26,8 @@ export const darkColors = {
   bg: '#000000',
   card: '#1C1C1E',
   primary: '#FFFFFF',
+  /** 主色底上的文字/图标色（深色模式 primary 是白色，按钮字必须反色） */
+  onPrimary: '#1A1A1A',
   primarySoft: '#2C2C2E',
   accent: '#3A3A3C',
   text: '#FFFFFF',

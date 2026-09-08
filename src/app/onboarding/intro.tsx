@@ -85,7 +85,7 @@ export default function Intro() {
           }
         }}
       >
-        <Text style={s.btnText}>{isLast ? '开始' : '继续'}</Text>
+        <Text style={[s.btnText, { color: colors.onPrimary }]}>{isLast ? '开始' : '继续'}</Text>
       </Pressable>
     </View>
   );
@@ -104,5 +104,5 @@ const s = StyleSheet.create({
     paddingVertical: 16,
     alignItems: 'center',
   },
-  btnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  btnText: { fontSize: 16, fontWeight: '700' },
 });

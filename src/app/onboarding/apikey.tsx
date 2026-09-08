@@ -79,7 +79,7 @@ export default function ApiKeyPage() {
                   style={[s.providerChip, { backgroundColor: colors.card, borderColor: colors.line }, active && { backgroundColor: colors.primary, borderColor: colors.primary }]}
                   onPress={() => pick(p.key)}
                 >
-                  <Text style={[s.providerText, { color: colors.text }, active && { color: '#fff' }]}>{p.label}</Text>
+                  <Text style={[s.providerText, { color: colors.text }, active && { color: colors.onPrimary }]}>{p.label}</Text>
                 </Pressable>
               );
             })}
@@ -164,7 +164,7 @@ export default function ApiKeyPage() {
         onPress={next}
         disabled={!(result?.ok && model.trim())}
       >
-        <Text style={s.btnText}>
+        <Text style={[s.btnText, { color: colors.onPrimary }]}>
           {result?.ok && model.trim() ? '继续' : result?.ok ? '请填写模型名' : '请先测试连接成功'}
         </Text>
       </Pressable>
@@ -212,5 +212,5 @@ const s = StyleSheet.create({
     alignItems: 'center',
     marginTop: 12,
   },
-  btnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  btnText: { fontSize: 16, fontWeight: '700' },
 });

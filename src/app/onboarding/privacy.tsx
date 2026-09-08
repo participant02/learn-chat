@@ -34,7 +34,7 @@ export default function Privacy() {
         </View>
       </ScrollView>
       <Pressable style={[s.btn, { backgroundColor: colors.primary }]} onPress={() => router.push('/onboarding/intro')}>
-        <Text style={s.btnText}>同意并继续</Text>
+        <Text style={[s.btnText, { color: colors.onPrimary }]}>同意并继续</Text>
       </Pressable>
     </View>
   );
@@ -64,5 +64,5 @@ const s = StyleSheet.create({
     alignItems: 'center',
     marginTop: 16,
   },
-  btnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  btnText: { fontSize: 16, fontWeight: '700' },
 });

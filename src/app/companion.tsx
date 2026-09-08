@@ -95,7 +95,7 @@ export default function CreateCompanion() {
       </ScrollView>
 
       <Pressable style={[s.btn, { backgroundColor: colors.primary }]} onPress={finish}>
-        <Text style={s.btnText}>开始对话</Text>
+        <Text style={[s.btnText, { color: colors.onPrimary }]}>开始对话</Text>
       </Pressable>
     </KeyboardAvoidingView>
   );
@@ -140,5 +140,5 @@ const s = StyleSheet.create({
     alignItems: 'center',
     marginTop: 12,
   },
-  btnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  btnText: { fontSize: 16, fontWeight: '700' },
 });

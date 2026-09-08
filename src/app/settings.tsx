@@ -152,7 +152,7 @@ export default function SettingsPage() {
                   每段对话它都带着这个设定 · {bgDraft.length}/500
                 </Text>
                 <Pressable style={[styles.bgSaveBtn, { backgroundColor: colors.primary }]} onPress={saveBackground}>
-                  <Text style={styles.bgSaveText}>保存</Text>
+                  <Text style={[styles.bgSaveText, { color: colors.onPrimary }]}>保存</Text>
                 </Pressable>
               </View>
             </>
@@ -171,7 +171,7 @@ export default function SettingsPage() {
                   style={[styles.providerChip, { backgroundColor: colors.bg, borderColor: colors.line }, active && { backgroundColor: colors.primary, borderColor: colors.primary }]}
                   onPress={() => pick(p.key)}
                 >
-                  <Text style={[styles.providerText, { color: colors.text }, active && { color: '#fff' }]}>{p.label}</Text>
+                  <Text style={[styles.providerText, { color: colors.text }, active && { color: colors.onPrimary }]}>{p.label}</Text>
                 </Pressable>
               );
             })}
@@ -236,7 +236,7 @@ export default function SettingsPage() {
               value={isDark}
               onValueChange={toggleTheme}
               trackColor={{ true: colors.blue, false: colors.line }}
-              thumbColor="#fff"
+              thumbColor={colors.onPrimary}
             />
           </View>
         </View>
@@ -250,7 +250,7 @@ export default function SettingsPage() {
               value={settings.quiet}
               onValueChange={(v) => patch({ quiet: v })}
               trackColor={{ true: colors.primary, false: colors.line }}
-              thumbColor="#fff"
+              thumbColor={colors.onPrimary}
             />
           </View>
           <View style={styles.switchLine}>
@@ -290,7 +290,7 @@ export default function SettingsPage() {
                       setPicking(null);
                     }}
                   >
-                    <Text style={[styles.hourText, { color: colors.text }, cur === h && { color: '#fff' }]}>{h}:00</Text>
+                    <Text style={[styles.hourText, { color: colors.text }, cur === h && { color: colors.onPrimary }]}>{h}:00</Text>
                   </Pressable>
                 );
               })}
@@ -351,7 +351,7 @@ const styles = StyleSheet.create({
   bgBtnRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   bgHint: { flex: 1, fontSize: 11 },
   bgSaveBtn: { borderRadius: radius.full, paddingHorizontal: 22, paddingVertical: 9 },
-  bgSaveText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  bgSaveText: { fontSize: 13, fontWeight: '700' },
   providerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   providerChip: {
     borderRadius: radius.full,

@@ -95,7 +95,7 @@ export default function CareSettingsPage() {
                     setPicking(null);
                   }}
                 >
-                  <Text style={[s.hourText, { color: colors.text }, cur === h && { color: '#fff' }]}>{h}:00</Text>
+                  <Text style={[s.hourText, { color: colors.text }, cur === h && { color: colors.onPrimary }]}>{h}:00</Text>
                 </Pressable>
               );
             })}
@@ -104,7 +104,7 @@ export default function CareSettingsPage() {
       </ScrollView>
 
       <Pressable style={[s.btn, { backgroundColor: colors.primary }]} onPress={start}>
-        <Text style={s.btnText}>{onboarded ? '保存' : '开始我们的故事'}</Text>
+        <Text style={[s.btnText, { color: colors.onPrimary }]}>{onboarded ? '保存' : '开始我们的故事'}</Text>
       </Pressable>
     </View>
   );
@@ -154,5 +154,5 @@ const s = StyleSheet.create({
     alignItems: 'center',
     marginTop: 12,
   },
-  btnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  btnText: { fontSize: 16, fontWeight: '700' },
 });

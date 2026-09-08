@@ -4,6 +4,12 @@ import { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import { AppDrawer } from '@/components/AppDrawer';
+import { StatusBar } from 'expo-status-bar';
+import { NavigationBar } from 'expo-navigation-bar';
+import { useTheme } from '@/constants/theme';
+import { storage } from '@/utils/storage';
+import { Conversation } from '@/data/mock';
+import { Companion, DEFAULT_COMPANION } from '@/data/companions';
 import { initNotifications, onNotificationTap, onNotificationArrived, ensureNotificationPermission } from '@/notifications';
 import { deliverScheduled } from '@/soul/engine';
 
@@ -115,6 +121,27 @@ const styles = StyleSheet.create({
 });
 
 export default function RootLayout() {
+  const { isDark, colors } = useTheme();
+
+  // 旧快照把头像存成旧 bundle 的资源编号，换包后失效变空白：统一迁回默认头像
+  useEffect(() => {
+    const stale = (a: Companion['avatar']) =>
+      typeof a === 'number' && a !== DEFAULT_COMPANION.avatar;
+    const convs = storage.get<Conversation[]>('conversations', []);
+    if (convs.some((c) => c.companion && stale(c.companion.avatar))) {
+      storage.set(
+        'conversations',
+        convs.map((c) =>
+          c.companion && stale(c.companion.avatar)
+            ? { ...c, companion: { ...c.companion, avatar: DEFAULT_COMPANION.avatar } }
+            : c
+        )
+      );
+    }
+    const gc = storage.get<Companion | null>('companion', null);
+    if (gc && stale(gc.avatar)) storage.set('companion', { ...gc, avatar: DEFAULT_COMPANION.avatar });
+  }, []);
+
   // 应用级初始化：通知渠道 + 点击通知时把到期的主动消息送达聊天
   // 启动即请求通知权限——主动消息全靠系统通知送达，权限没给就全链路哑火
   useEffect(() => {
@@ -133,7 +160,10 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      {/* 安卓导航条按钮颜色跟主题（深底亮按钮 / 亮底暗按钮） */}
+      <NavigationBar style={isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false }} />
       <AppDrawer />
     </View>

@@ -40,7 +40,7 @@ export function ProactiveCard({ message, avatar, onReply, onHug, onLater }: Prop
       {pending ? (
         <View style={styles.actions}>
           <Pressable style={[styles.actionBtn, styles.primaryBtn, { backgroundColor: colors.primary }]} onPress={() => onReply(message)}>
-            <Text style={styles.primaryBtnText}>回复它</Text>
+            <Text style={[styles.primaryBtnText, { color: colors.onPrimary }]}>回复它</Text>
           </Pressable>
           <Pressable style={[styles.actionBtn, { backgroundColor: colors.bg }]} onPress={() => onHug(message)}>
             <Text style={[styles.actionText, { color: colors.subtext }]}>抱抱</Text>
@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   primaryBtn: {},
-  primaryBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  primaryBtnText: { fontSize: 13, fontWeight: '700' },
   actionText: { fontSize: 13, fontWeight: '600' },
   doneText: { fontSize: 12 },
 });

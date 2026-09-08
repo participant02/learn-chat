@@ -317,7 +317,7 @@ export default function ChatPage() {
           returnKeyType="send"
         />
         <Pressable style={[styles.sendBtn, { backgroundColor: colors.primary }]} onPress={() => send()}>
-          <Text style={styles.sendText}>发送</Text>
+          <Text style={[styles.sendText, { color: colors.onPrimary }]}>发送</Text>
         </Pressable>
       </View>
 
@@ -406,7 +406,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     justifyContent: 'center',
   },
-  sendText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  sendText: { fontSize: 15, fontWeight: '700' },
 });
 
 // ─── 消息气泡组件（独立组件让每个气泡有自己的 thinking 展开状态） ───
@@ -447,7 +447,7 @@ function MessageBubble({ item, companion, colors }: {
           </>
         )}
 
-        <Text style={[styles.bubbleText, { color: isUser ? '#fff' : colors.text }]}>{item.text}</Text>
+        <Text style={[styles.bubbleText, { color: isUser ? colors.onPrimary : colors.text }]}>{item.text}</Text>
       </View>
     </View>
   );
