@@ -8,7 +8,9 @@ export const lightColors = {
   bg: '#FFFFFF',
   card: '#F8F8F8',
   primary: '#1A1A1A',
-  /** 主色底上的文字/图标色（深色模式 primary 是白色，按钮字必须反色） */
+  /** 填充按钮/用户气泡底色（深色模式 primary 是白色，作按钮底太刺眼，单独走这个色） */
+  btn: '#1A1A1A',
+  /** btn 底上的文字/图标/滑块色（两种模式都是白色） */
   onPrimary: '#FFFFFF',
   primarySoft: '#F0F0F0',
   accent: '#E8E8E8',
@@ -26,8 +28,10 @@ export const darkColors = {
   bg: '#000000',
   card: '#1C1C1E',
   primary: '#FFFFFF',
-  /** 主色底上的文字/图标色（深色模式 primary 是白色，按钮字必须反色） */
-  onPrimary: '#1A1A1A',
+  /** 填充按钮/用户气泡底色：抬升灰，深色模式下不再出现大块白色 */
+  btn: '#3A3A3C',
+  /** btn 底上的文字/图标/滑块色（两种模式都是白色） */
+  onPrimary: '#FFFFFF',
   primarySoft: '#2C2C2E',
   accent: '#3A3A3C',
   text: '#FFFFFF',

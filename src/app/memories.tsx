@@ -109,7 +109,7 @@ export default function MemoriesPage() {
           onChangeText={setQuery}
         />
         <Pressable
-          style={[s.addBtn, { backgroundColor: colors.primary }]}
+          style={[s.addBtn, { backgroundColor: colors.btn }]}
           onPress={() => {
             setEditing(null);
             setDraft('');
@@ -130,7 +130,7 @@ export default function MemoriesPage() {
             onChangeText={setDraft}
             multiline
           />
-          <Pressable style={[s.saveBtn, { backgroundColor: colors.primary }]} onPress={add}>
+          <Pressable style={[s.saveBtn, { backgroundColor: colors.btn }]} onPress={add}>
             <Text style={[s.saveBtnText, { color: colors.onPrimary }]}>存进回忆</Text>
           </Pressable>
         </View>
@@ -156,7 +156,7 @@ export default function MemoriesPage() {
               <Text style={[s.saveBtnText, { color: colors.subtext }]}>取消</Text>
             </Pressable>
             <Pressable
-              style={[s.saveBtn, { flex: 2, backgroundColor: colors.primary }, !draft.trim() && { opacity: 0.5 }]}
+              style={[s.saveBtn, { flex: 2, backgroundColor: colors.btn }, !draft.trim() && { opacity: 0.5 }]}
               onPress={saveEdit}
               disabled={!draft.trim()}
             >

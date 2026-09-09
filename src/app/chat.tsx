@@ -316,7 +316,7 @@ export default function ChatPage() {
           onSubmitEditing={() => send()}
           returnKeyType="send"
         />
-        <Pressable style={[styles.sendBtn, { backgroundColor: colors.primary }]} onPress={() => send()}>
+        <Pressable style={[styles.sendBtn, { backgroundColor: colors.btn }]} onPress={() => send()}>
           <Text style={[styles.sendText, { color: colors.onPrimary }]}>发送</Text>
         </Pressable>
       </View>
@@ -426,7 +426,7 @@ function MessageBubble({ item, companion, colors }: {
       <View style={[
         styles.bubble,
         isUser
-          ? [styles.bubbleUser, { backgroundColor: colors.primary }]
+          ? [styles.bubbleUser, { backgroundColor: colors.btn }]
           : [styles.bubbleCompanion, { backgroundColor: colors.card, borderWidth: isProactive ? 1 : 0, borderColor: isProactive ? colors.blue : 'transparent' }],
       ]}>
         {isProactive && <Text style={[styles.proactiveTag, { color: colors.blue }]}>💭 它主动找你的</Text>}

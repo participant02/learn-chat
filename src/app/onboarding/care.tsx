@@ -89,7 +89,7 @@ export default function CareSettingsPage() {
               return (
                 <Pressable
                   key={h}
-                  style={[s.hourChip, { backgroundColor: colors.bg, borderColor: colors.line }, cur === h && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                  style={[s.hourChip, { backgroundColor: colors.bg, borderColor: colors.line }, cur === h && { backgroundColor: colors.btn, borderColor: colors.btn }]}
                   onPress={() => {
                     if (picking) applyDnd(picking, h);
                     setPicking(null);
@@ -103,7 +103,7 @@ export default function CareSettingsPage() {
         )}
       </ScrollView>
 
-      <Pressable style={[s.btn, { backgroundColor: colors.primary }]} onPress={start}>
+      <Pressable style={[s.btn, { backgroundColor: colors.btn }]} onPress={start}>
         <Text style={[s.btnText, { color: colors.onPrimary }]}>{onboarded ? '保存' : '开始我们的故事'}</Text>
       </Pressable>
     </View>

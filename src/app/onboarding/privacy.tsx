@@ -33,7 +33,7 @@ export default function Privacy() {
           ))}
         </View>
       </ScrollView>
-      <Pressable style={[s.btn, { backgroundColor: colors.primary }]} onPress={() => router.push('/onboarding/intro')}>
+      <Pressable style={[s.btn, { backgroundColor: colors.btn }]} onPress={() => router.push('/onboarding/intro')}>
         <Text style={[s.btnText, { color: colors.onPrimary }]}>同意并继续</Text>
       </Pressable>
     </View>

@@ -76,7 +76,7 @@ export default function ApiKeyPage() {
               return (
                 <Pressable
                   key={p.key}
-                  style={[s.providerChip, { backgroundColor: colors.card, borderColor: colors.line }, active && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                  style={[s.providerChip, { backgroundColor: colors.card, borderColor: colors.line }, active && { backgroundColor: colors.btn, borderColor: colors.btn }]}
                   onPress={() => pick(p.key)}
                 >
                   <Text style={[s.providerText, { color: colors.text }, active && { color: colors.onPrimary }]}>{p.label}</Text>
@@ -160,7 +160,7 @@ export default function ApiKeyPage() {
       </ScrollView>
 
       <Pressable
-        style={[s.btn, { backgroundColor: colors.primary }, !(result?.ok && model.trim()) && { opacity: 0.5 }]}
+        style={[s.btn, { backgroundColor: colors.btn }, !(result?.ok && model.trim()) && { opacity: 0.5 }]}
         onPress={next}
         disabled={!(result?.ok && model.trim())}
       >

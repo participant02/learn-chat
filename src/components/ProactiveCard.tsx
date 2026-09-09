@@ -39,7 +39,7 @@ export function ProactiveCard({ message, avatar, onReply, onHug, onLater }: Prop
       <Text style={[styles.text, { color: colors.text }]}>{message.text}</Text>
       {pending ? (
         <View style={styles.actions}>
-          <Pressable style={[styles.actionBtn, styles.primaryBtn, { backgroundColor: colors.primary }]} onPress={() => onReply(message)}>
+          <Pressable style={[styles.actionBtn, styles.primaryBtn, { backgroundColor: colors.btn }]} onPress={() => onReply(message)}>
             <Text style={[styles.primaryBtnText, { color: colors.onPrimary }]}>回复它</Text>
           </Pressable>
           <Pressable style={[styles.actionBtn, { backgroundColor: colors.bg }]} onPress={() => onHug(message)}>

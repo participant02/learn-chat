@@ -94,7 +94,7 @@ export default function CreateCompanion() {
         </View>
       </ScrollView>
 
-      <Pressable style={[s.btn, { backgroundColor: colors.primary }]} onPress={finish}>
+      <Pressable style={[s.btn, { backgroundColor: colors.btn }]} onPress={finish}>
         <Text style={[s.btnText, { color: colors.onPrimary }]}>开始对话</Text>
       </Pressable>
     </KeyboardAvoidingView>

@@ -76,7 +76,7 @@ export default function Intro() {
         ))}
       </View>
       <Pressable
-        style={[s.btn, { backgroundColor: colors.primary }]}
+        style={[s.btn, { backgroundColor: colors.btn }]}
         onPress={() => {
           if (isLast) {
             router.push('/onboarding/apikey');

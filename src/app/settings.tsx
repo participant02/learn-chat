@@ -152,7 +152,7 @@ export default function SettingsPage() {
                 <Text style={[styles.bgHint, { color: colors.subtext }]}>
                   每段对话它都带着这个设定 · {bgDraft.length}/500
                 </Text>
-                <Pressable style={[styles.bgSaveBtn, { backgroundColor: colors.primary }]} onPress={saveBackground}>
+                <Pressable style={[styles.bgSaveBtn, { backgroundColor: colors.btn }]} onPress={saveBackground}>
                   <Text style={[styles.bgSaveText, { color: colors.onPrimary }]}>保存</Text>
                 </Pressable>
               </View>
@@ -169,7 +169,7 @@ export default function SettingsPage() {
               return (
                 <Pressable
                   key={p.key}
-                  style={[styles.providerChip, { backgroundColor: colors.bg, borderColor: colors.line }, active && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                  style={[styles.providerChip, { backgroundColor: colors.bg, borderColor: colors.line }, active && { backgroundColor: colors.btn, borderColor: colors.btn }]}
                   onPress={() => pick(p.key)}
                 >
                   <Text style={[styles.providerText, { color: colors.text }, active && { color: colors.onPrimary }]}>{p.label}</Text>
@@ -250,7 +250,7 @@ export default function SettingsPage() {
             <Switch
               value={settings.quiet}
               onValueChange={(v) => patch({ quiet: v })}
-              trackColor={{ true: colors.primary, false: colors.line }}
+              trackColor={{ true: colors.btn, false: colors.line }}
               thumbColor={colors.onPrimary}
             />
           </View>
@@ -285,7 +285,7 @@ export default function SettingsPage() {
                 return (
                   <Pressable
                     key={h}
-                    style={[styles.hourChip, { backgroundColor: colors.bg, borderColor: colors.line }, cur === h && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                    style={[styles.hourChip, { backgroundColor: colors.bg, borderColor: colors.line }, cur === h && { backgroundColor: colors.btn, borderColor: colors.btn }]}
                     onPress={() => {
                       if (picking) applyDnd(picking, h);
                       setPicking(null);
@@ -320,7 +320,7 @@ export default function SettingsPage() {
             style={{
               marginTop: 10,
               borderRadius: 999,
-              backgroundColor: colors.primary,
+              backgroundColor: colors.btn,
               paddingVertical: 10,
               paddingHorizontal: 16,
               alignItems: 'center',
