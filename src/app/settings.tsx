@@ -23,7 +23,7 @@ import { CareSettings, DEFAULT_SETTINGS, Conversation } from '@/data/mock';
 import { LLM_PROVIDERS, LlmConfig, probeLlm, getLlmConfig } from '@/llm/client';
 import { storage } from '@/utils/storage';
 import { onCareSettingsChanged } from '@/soul/engine';
-import { getNotificationGranted, ScheduledProactive } from '@/notifications';
+import { getNotificationGranted, sendTestNotification, ScheduledProactive } from '@/notifications';
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -73,6 +73,7 @@ export default function SettingsPage() {
 
   // 主动状态：通知权限 + 待发队列（真机排查用）
   const [perm, setPerm] = useState<boolean | null>(null);
+  const [testNotif, setTestNotif] = useState<'idle' | 'sent' | 'fail'>('idle');
   const [pending] = useState(() => storage.get<ScheduledProactive[]>('scheduled', []));
   useEffect(() => {
     void getNotificationGranted().then(setPerm);
@@ -312,6 +313,33 @@ export default function SettingsPage() {
           <Text style={{ fontSize: 12, color: colors.subtext }}>
             小米手机还需在系统设置里给 learn-chat 开「自启动」和通知权限，否则系统可能拦通知
           </Text>
+          <Pressable
+            onPress={() => {
+              void sendTestNotification().then((ok) => setTestNotif(ok ? 'sent' : 'fail'));
+            }}
+            style={{
+              marginTop: 10,
+              borderRadius: 999,
+              backgroundColor: colors.primary,
+              paddingVertical: 10,
+              paddingHorizontal: 16,
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.onPrimary }}>
+              发送测试通知（5 秒后弹）
+            </Text>
+          </Pressable>
+          {testNotif === 'sent' && (
+            <Text style={{ fontSize: 12, color: colors.green, marginTop: 6 }}>
+              已预约 ✓ 锁屏或切到后台等 5 秒，看通知栏/锁屏有没有弹出
+            </Text>
+          )}
+          {testNotif === 'fail' && (
+            <Text style={{ fontSize: 12, color: colors.red, marginTop: 6 }}>
+              调度失败：通知 API 被系统拒绝，去系统设置检查 learn-chat 的通知权限
+            </Text>
+          )}
         </View>
 
         <Text style={[styles.footnote, { color: colors.subtext }]}>所有数据仅保存在本机 · learn-chat</Text>

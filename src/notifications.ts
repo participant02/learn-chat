@@ -101,6 +101,34 @@ export async function scheduleProactiveNotification(opts: {
   }
 }
 
+/**
+ * 设置页自检：5 秒后弹一条真·系统通知（走同一渠道）。
+ * 能看到横幅/通知栏条目 = 权限、渠道、ROM 显示层全链路通。
+ */
+export async function sendTestNotification(): Promise<boolean> {
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return false;
+  try {
+    await initNotifications();
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'learn-chat',
+        body: '测试通知：能看到这条，说明主动消息的通知链路是通的 ✓',
+        sound: false,
+        ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds: 5,
+        repeats: false,
+      },
+    });
+    return true;
+  } catch (e) {
+    console.warn('[notifications] test schedule failed', e);
+    return false;
+  }
+}
+
 /** 取消一条尚未触发的通知 */
 export async function cancelProactiveNotification(notifId: string): Promise<void> {
   if (!notifId) return;
