@@ -8,7 +8,7 @@ export interface ChatMessage {
   text: string;
   ts: number;
   kind?: 'chat' | 'proactive';
-  proactiveType?: 'greeting' | 'followup' | 'emotion' | 'silence' | 'anniversary';
+  proactiveType?: 'greeting' | 'followup' | 'emotion' | 'silence' | 'anniversary' | 'timer';
   status?: 'pending' | 'hugged' | 'later';
   /** AI 思考链（reasoning_content），仅 companion 消息有 */
   thinking?: string;

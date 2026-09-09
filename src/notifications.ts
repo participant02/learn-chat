@@ -16,7 +16,7 @@ export interface ScheduledProactive {
   text: string;
   /** 用于防重复调度的场景标记（如 greeting-am / greeting-pm） */
   tag: string;
-  proactiveType: 'greeting' | 'followup' | 'emotion' | 'silence' | 'anniversary';
+  proactiveType: 'greeting' | 'followup' | 'emotion' | 'silence' | 'anniversary' | 'timer';
   /** 应送达时间戳（也是通知触发时间） */
   deliverAt: number;
   /** expo-notifications 返回的通知 id，用于取消 */

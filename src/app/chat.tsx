@@ -23,6 +23,7 @@ import { storage } from '@/utils/storage';
 import {
   runProactiveEngine,
   scheduleEmotionFollowup,
+  scheduleAiTimer,
   cancelPendingForConversation,
   deliverScheduled,
 } from '@/soul/engine';
@@ -48,6 +49,34 @@ function parsePoll(text: string): { clean: string; poll?: { question: string; op
   const options = parts.slice(1, 5);
   if (!question || options.length < 2) return { clean: head };
   return { clean: head, poll: { question, options } };
+}
+
+/**
+ * 解析回复末尾的【定时】分钟数|内容——AI 自己调用定时器主动发消息。
+ * 规则同【问一问】：格式不完整就把这一段藏起来不显示（流式期间不闪半成品）。
+ */
+function parseTimer(text: string): { clean: string; timer?: { minutes: number; text: string } } {
+  const idx = text.lastIndexOf('【定时】');
+  if (idx === -1) return { clean: text };
+  const head = text.slice(0, idx).replace(/\s+$/, '');
+  const tail = text.slice(idx + '【定时】'.length).trim();
+  const m = tail.match(/^(\d+)\s*[|｜]\s*([\s\S]+)$/);
+  if (!m) return { clean: head };
+  const minutes = parseInt(m[1], 10);
+  const body = m[2].trim();
+  if (!Number.isFinite(minutes) || minutes < 1 || !body) return { clean: head };
+  return { clean: head, timer: { minutes, text: body } };
+}
+
+/** 末尾指令统一解析：先剥【定时】再剥【问一问】（两者可共存，顺序无关） */
+function parseDirectives(text: string): {
+  clean: string;
+  poll?: { question: string; options: string[] };
+  timer?: { minutes: number; text: string };
+} {
+  const t = parseTimer(text);
+  const p = parsePoll(t.clean);
+  return { clean: p.clean, poll: p.poll, timer: t.timer };
 }
 
 /** 对话后异步提炼记忆：值得记住的事写入回忆库 */
@@ -145,8 +174,8 @@ export default function ChatPage() {
         scrollToEnd();
       }
       streamRef.current += delta;
-      // 流式期间就把【问一问】段藏起来，不让半成品闪出来
-      draft = draft.map((m) => (m.id === msgId ? { ...m, text: parsePoll(streamRef.current).clean } : m));
+      // 流式期间就把【问一问】/【定时】段藏起来，不让半成品闪出来
+      draft = draft.map((m) => (m.id === msgId ? { ...m, text: parseDirectives(streamRef.current).clean } : m));
       updateMessages(draft);
       scrollToEnd();
     }, (thinkingDelta) => {
@@ -180,8 +209,12 @@ export default function ChatPage() {
       if (started) updateMessages(draft.filter((m) => m.id !== msgId));
       return;
     }
-    // 兜底：用完整文本覆盖，确保不丢字；末尾若带【问一问】，拆成底部弹层选择题
-    const parsed = parsePoll(text ?? '');
+    // 兜底：用完整文本覆盖，确保不丢字；末尾指令拆走：
+    // 【问一问】→ 底部弹层选择题；【定时】→ AI 自己上的定时器，挂系统通知到点送达
+    const parsed = parseDirectives(text ?? '');
+    if (parsed.timer && convId) {
+      void scheduleAiTimer(convId, parsed.timer.minutes, parsed.timer.text);
+    }
     if (started)
       updateMessages(
         draft.map((m) =>

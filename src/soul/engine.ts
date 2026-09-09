@@ -382,15 +382,67 @@ async function firstTouch(conv: Conversation, settings: CareSettings): Promise<v
 }
 
 /**
- * 回复即取消：对方发话了，撤销该对话所有候补主动消息（破冰/回访/问候）。
+ * AI 自己上的定时器：对话中它在回复末尾附【定时】分钟数|内容，
+ * 这里挂进送达管道（系统通知 + scheduled 队列），到点作为主动消息送达。
+ * 和破冰/回访不同：这是 AI 当着用户许下的承诺，用户后续回话不撤销它。
+ * 安静模式仍一票否决；勿扰时段照旧钳制；同一对话最多挂 3 个，超了顶掉最早的。
+ */
+export async function scheduleAiTimer(convId: string, minutes: number, text: string): Promise<void> {
+  try {
+    const settings = storage.get<CareSettings>('settings', DEFAULT_SETTINGS);
+    if (settings.quiet) return;
+    const conversations = storage.get<Conversation[]>('conversations', []);
+    const conv = conversations.find((c) => c.id === convId);
+    if (!conv) return;
+
+    const delayMin = Math.min(4320, Math.max(1, Math.round(minutes))); // 1 分钟 ~ 3 天
+    const deliverAt = clampOutOfDnd(Date.now() + delayMin * 60 * 1000, settings);
+
+    const scheduled = storage.get<ScheduledProactive[]>('scheduled', []);
+    const timers = scheduled.filter((s) => s.convId === convId && s.proactiveType === 'timer');
+    if (timers.length >= 3) {
+      const oldest = timers.reduce((a, b) => (a.deliverAt <= b.deliverAt ? a : b));
+      void cancelProactiveNotification(oldest.notifId);
+      const idx = scheduled.findIndex((s) => s.id === oldest.id);
+      if (idx >= 0) scheduled.splice(idx, 1);
+    }
+
+    const tag = `ai-timer:${Date.now()}`;
+    const notifId = await scheduleProactiveNotification({
+      title: conv.companion?.name || 'learn-chat',
+      body: text,
+      deliverAt,
+      dataId: tag,
+    });
+    scheduled.push({
+      id: uid(),
+      convId,
+      text,
+      tag,
+      proactiveType: 'timer',
+      deliverAt,
+      notifId: notifId ?? '',
+    });
+    storage.set('scheduled', scheduled);
+  } catch (e) {
+    console.warn('[scheduleAiTimer]', e);
+  }
+}
+
+/**
+ * 回复即取消：对方发话了，撤销该对话的候补主动消息（破冰/回访/问候）。
+ * AI 定时器（proactiveType='timer'）例外——那是它当面许下的承诺，不能因为聊了两句就食言。
  */
 export async function cancelPendingForConversation(convId: string): Promise<void> {
   try {
     const scheduled = storage.get<ScheduledProactive[]>('scheduled', []);
-    const mine = scheduled.filter((s) => s.convId === convId);
+    const mine = scheduled.filter((s) => s.convId === convId && s.proactiveType !== 'timer');
     if (!mine.length) return;
     for (const s of mine) void cancelProactiveNotification(s.notifId);
-    storage.set('scheduled', scheduled.filter((s) => s.convId !== convId));
+    storage.set(
+      'scheduled',
+      scheduled.filter((s) => s.convId !== convId || s.proactiveType === 'timer')
+    );
   } catch (e) {
     console.warn('[cancelPending]', e);
   }

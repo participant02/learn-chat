@@ -20,6 +20,7 @@ export function ProactiveCard({ message, avatar, onReply, onHug, onLater }: Prop
     emotion: { tag: '情绪关怀', color: colors.green },
     silence: { tag: '想你了', color: colors.purple },
     anniversary: { tag: '特别的日子', color: colors.blue },
+    timer: { tag: '说到做到', color: colors.gold },
   };
 
   const meta = TYPE_LABEL[message.proactiveType ?? 'greeting'] ?? TYPE_LABEL.greeting;
