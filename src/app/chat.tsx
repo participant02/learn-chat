@@ -130,6 +130,8 @@ export default function ChatPage() {
   convsRef.current = conversations; // render 时同步（处理外部变更）
   const busy = useRef(false);
   const streamRef = useRef('');
+  // 粘底：用户往上翻历史时置 false，流式增量不再把视图拽回底部
+  const userAtBottom = useRef(true);
 
   // 权威副本同步提交：先更新 ref 再写 storage，避免 render 快照滞后导致流式消息丢失
   const commit = (next: Conversation[]) => {
@@ -139,7 +141,9 @@ export default function ChatPage() {
   const currentMessages = () =>
     (convsRef.current.find((c) => c.id === convId) ?? convsRef.current[convsRef.current.length - 1])?.messages ?? [];
 
-  const scrollToEnd = () => {
+  // force=true 用于「用户自己发消息」这类明确动作；流式增量只在用户贴着底部时才跟随
+  const scrollToEnd = (force = false) => {
+    if (!force && !userAtBottom.current) return;
     setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
   };
 
@@ -266,7 +270,7 @@ export default function ChatPage() {
     const next = [...currentMessages(), userMsg];
     updateMessages(next);
     setInput('');
-    scrollToEnd();
+    scrollToEnd(true);
     companionSpeak(toLlmMessages(companion, storage.get<Memory[]>('memories', []), next));
     distillMemory(content); // 后台异步记住值得记的事
   };
@@ -316,7 +320,13 @@ export default function ChatPage() {
         keyExtractor={(m) => m.id}
         renderItem={renderItem}
         contentContainerStyle={styles.list}
-        onContentSizeChange={scrollToEnd}
+        onContentSizeChange={() => scrollToEnd()}
+        onScroll={(e) => {
+          // 距底部 100px 内算「贴着底部」，流式期间继续跟随；往上翻了就不再拽
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+          userAtBottom.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 100;
+        }}
+        scrollEventThrottle={80}
         ListEmptyComponent={
           <View style={styles.empty}>
             <Text style={styles.emptyEmoji}>💬</Text>
