@@ -164,7 +164,8 @@ export default function RootLayout() {
       <StatusBar style={isDark ? 'light' : 'dark'} />
       {/* 安卓导航条按钮颜色跟主题（深底亮按钮 / 亮底暗按钮） */}
       <NavigationBar style={isDark ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false }} />
+      {/* 屏幕容器跟主题着色：任何露底（如键盘收起瞬间）都露主题色而不是白底 */}
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />
       <AppDrawer />
     </View>
   );

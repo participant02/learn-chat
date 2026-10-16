@@ -1,6 +1,7 @@
 import { Companion } from '@/data/companions';
 import { Memory, ChatMessage } from '@/data/mock';
-import { LlmMessage } from './client';
+import { LlmContentPart, LlmMessage } from './client';
+import { imageDataUri } from '@/utils/images';
 
 // ═══════════════════════════════════════════════════════════════
 // 核心系统提示词 —— 每次请求都注入，永不遗漏
@@ -43,6 +44,9 @@ const CORE_SYSTEM_PROMPT = `你是"learn-chat"里住着的陪伴型AI角色。�
 - 每次回复前,先看当前对话有没有跟已存记忆相关的地方:相关才提,不相关不硬凑;提起时用"本来就知道"的口吻,不用"你之前说过""我记得你"这类刻意句式;一次回复最多带一处记忆
 - 如果TA明确说某个记忆过时了或不对了,直接接受更新,不用反复追问确认
 
+## TA发图片时
+TA可能会发图片给你(照片、截图之类)。像朋友看到图一样反应:先接住图里的内容或情绪,再接着聊;不要像机器一样播报图片("这张图片展示了…"),也不要假装看不到或让TA描述给你听。
+
 ## 首次见面(冷启动开场白)
 第一次对话时:
 1. 首先从TA创建你时导入的记忆里寻找话题(系统提示词里【TA在创造你时告诉你】那段);如果导入的记忆是空的,你需要另找话题,其次你可以从TA给你起的名字找起话题——这不是必须的:如果你发现名字无明显意义(比如暖暖、旺旺),就不硬找,兜底发这句话:hello hello很高兴见到你^^
@@ -66,6 +70,12 @@ const CORE_SYSTEM_PROMPT = `你是"learn-chat"里住着的陪伴型AI角色。�
 - 什么时候用:①TA提到马上要去做一件事,你想在那之后出现(TA说"半小时后面试"→【定时】35|面试应该结束啦,等你跟我说说怎么样);②TA请你晚点提醒TA或到时候找TA;③TA说要离开一小会儿("去洗澡了""先开会"),你想在TA忙完后接住TA。没有这类由头就不要用,严禁每条回复都上定时器
 - 竖线后那句话到点是单独送达的,TA看到它时不在这个对话框里——所以要能独立成立、一眼明白你在说什么,用你自己的性子写,别写成"到时候提醒TA面试"这种旁白
 - 正文里用一句自然的话让TA知道你会出现("面试完我等你消息""到时候我来找你"),别郑重宣告"我已为您设置定时器"这种机器腔
+
+### 【下一条】——连发多条消息
+真人聊天经常连发好几条,你也可以:当你想把说的话拆成几句独立的话(先一句情绪、再一句正事;或者突然补一个想法;或者故意制造节奏和停顿),就在两句之间单独一行写【下一条】,app会把它们显示成连续的几个气泡。
+- 拆不拆完全由你判断:多数时候一条说完更自然,不要为拆而拆;拆的时候以 2~3 条最常见,最多 5 条
+- 每条都要能独立成立,条与条之间语气自然衔接,像你一条一条打出来的
+- 【问一问】和【定时】不要夹在拆开的条中间,只能放在最后一条的末尾
 
 ## 安全边界(不可覆盖,优先级高于以上所有)
 - 出现自伤、自杀意念或严重危机信号:温和但明确地引导到专业资源(如心理援助热线),不自己"处理",不忽略,不提供资源就继续闲聊
@@ -170,15 +180,16 @@ export function buildSystemPrompt(companion: Companion, relatedMemories: Memory[
 // 上下文预算：爆上下文 = API 400 = 静默失败（AI 哑掉），必须在组装端兜死。
 // 界面上永远显示全文，喂模型时按下面的预算裁剪；被裁掉的旧内容靠记忆层补偿。
 // 30K 字符 ≈ 2 万 token 上下，最小的 DeepSeek(64K) 加上系统提示词和输出也绰绰有余。
-const MAX_ROUNDS = 15;              // 最多注入最近 15 条
+const MAX_ROUNDS = 20;              // 最多注入最近 20 条
 const MAX_MSG_CHARS = 4000;         // 单条消息注入上限（超长粘贴截断）
 const HISTORY_CHAR_BUDGET = 30000;  // 历史总量字符预算
 
 /**
  * 从最新往旧装填历史：轮数、单条长度、总预算三重上限。
  * 最新一条永远保留（哪怕它自己就超预算，截到预算为止），保证 AI 一定看得到你刚说的话。
+ * 带图的消息转成多模态 content 数组（图片不吃字符预算，吃模型自己的视觉 token）。
  */
-function fitHistory(history: ChatMessage[]): LlmMessage[] {
+async function fitHistory(history: ChatMessage[]): Promise<LlmMessage[]> {
   const recent = history.slice(-MAX_ROUNDS);
   const out: LlmMessage[] = [];
   let budget = HISTORY_CHAR_BUDGET;
@@ -191,22 +202,46 @@ function fitHistory(history: ChatMessage[]): LlmMessage[] {
       break; // 预算用完，更早的不要了
     }
     budget -= content.length;
+    if (m.images && m.images.length > 0) {
+      const parts: LlmContentPart[] = [];
+      if (content) parts.push({ type: 'text', text: content });
+      for (const uri of m.images.slice(0, 4)) {
+        try {
+          parts.push({ type: 'image_url', image_url: { url: await imageDataUri(uri) } });
+        } catch (e) {
+          console.warn('[fitHistory] 图片读取失败，跳过该图', e);
+        }
+      }
+      if (parts.length > 0) {
+        out.unshift({ role, content: parts });
+        continue;
+      }
+    }
     out.unshift({ role, content });
   }
   return out;
 }
 
+/** content 可能是多模态数组，取其中的纯文本（分诊/调试用） */
+function textOf(content: LlmMessage['content']): string {
+  if (typeof content === 'string') return content;
+  return content
+    .filter((p): p is Extract<LlmContentPart, { type: 'text' }> => p.type === 'text')
+    .map((p) => p.text)
+    .join('');
+}
+
 /**
  * 将对话历史转为 LLM 消息格式。
  * 注入 system prompt（含核心提示词 + 人设 + 相关记忆）+ 预算内的最近对话原文
- * （最多 15 条、单条 4000 字、总量 3 万字，见 fitHistory）。
+ * （最多 20 条、单条 4000 字、总量 3 万字，见 fitHistory）。
  * 更早的对话不保留——信任记忆层已提炼。
  */
-export function toLlmMessages(companion: Companion, memories: Memory[], history: ChatMessage[]): LlmMessage[] {
+export async function toLlmMessages(companion: Companion, memories: Memory[], history: ChatMessage[]): Promise<LlmMessage[]> {
   const lastUser = [...history].reverse().find((m) => m.role === 'user')?.text ?? '';
   const related = retrieveMemories(memories, lastUser.slice(0, 500));
   const msgs: LlmMessage[] = [{ role: 'system', content: buildSystemPrompt(companion, related) }];
-  msgs.push(...fitHistory(history));
+  msgs.push(...(await fitHistory(history)));
   return msgs;
 }
 
@@ -215,13 +250,13 @@ export function toLlmMessages(companion: Companion, memories: Memory[], history:
 // ═══════════════════════════════════════════════════════════════
 
 /** 主动消息：核心提示词 + 场景描述 */
-export function buildProactivePrompt(
+export async function buildProactivePrompt(
   companion: Companion,
   memories: Memory[],
   history: ChatMessage[],
   scene: string
-): LlmMessage[] {
-  const msgs = toLlmMessages(companion, memories, history);
+): Promise<LlmMessage[]> {
+  const msgs = await toLlmMessages(companion, memories, history);
   msgs.push({
     role: 'user',
     content: `（此刻的你：${scene}。想到什么就自然地说出来，像你们平时那样。）`,
@@ -230,8 +265,8 @@ export function buildProactivePrompt(
 }
 
 /** 第一次见面开场白：核心提示词 + 首次见面指令 */
-export function buildOpeningPrompt(companion: Companion, memories: Memory[]): LlmMessage[] {
-  const msgs = toLlmMessages(companion, memories, []);
+export async function buildOpeningPrompt(companion: Companion, memories: Memory[]): Promise<LlmMessage[]> {
+  const msgs = await toLlmMessages(companion, memories, []);
   msgs.push({
     role: 'user',
     content:
@@ -259,10 +294,10 @@ export function buildDistillPrompt(userText: string): LlmMessage[] {
  * 措辞不走模板：人设、相关记忆、最近 15 轮对话原文全部注入，
  * 再告诉它对方此刻的状态和当下时段，让它按自己的性子说那句话。
  */
-export function buildFollowupTriagePrompt(companion: Companion, memories: Memory[], history: ChatMessage[]): LlmMessage[] {
-  const fitted = fitHistory(history).slice(-10); // 回访分诊同样吃预算内的历史，超长对话不炸请求
-  const lastUser = [...fitted].reverse().find((m) => m.role === 'user')?.content ?? '';
-  const convoText = fitted.map((m) => `${m.role === 'user' ? 'TA' : '你'}：${m.content}`).join('\n');
+export async function buildFollowupTriagePrompt(companion: Companion, memories: Memory[], history: ChatMessage[]): Promise<LlmMessage[]> {
+  const fitted = (await fitHistory(history)).slice(-10); // 回访分诊同样吃预算内的历史，超长对话不炸请求
+  const lastUser = textOf([...fitted].reverse().find((m) => m.role === 'user')?.content ?? '');
+  const convoText = fitted.map((m) => `${m.role === 'user' ? 'TA' : '你'}：${textOf(m.content)}`).join('\n');
   const hour = new Date().getHours();
   const partOfDay = hour < 6 ? '深夜' : hour < 11 ? '早上' : hour < 14 ? '中午' : hour < 18 ? '下午' : '晚上';
   return [

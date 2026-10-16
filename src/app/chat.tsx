@@ -15,10 +15,11 @@ import { Redirect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, radius } from '@/constants/theme';
 import { useStorage } from '@/hooks/use-storage';
-import { Companion, DEFAULT_COMPANION } from '@/data/companions';
+import { Companion, sanitizeCompanion } from '@/data/companions';
 import { ChatMessage, Memory, Conversation } from '@/data/mock';
-import { llmChat, llmChatStream, getLlmConfig } from '@/llm/client';
+import { llmChat, llmChatStream, getLlmConfig, LlmMessage } from '@/llm/client';
 import { toLlmMessages, buildOpeningPrompt, buildDistillPrompt } from '@/llm/prompt';
+import { pickImages } from '@/utils/images';
 import { storage } from '@/utils/storage';
 import {
   runProactiveEngine,
@@ -79,6 +80,45 @@ function parseDirectives(text: string): {
   return { clean: p.clean, poll: p.poll, timer: t.timer };
 }
 
+const MULTI_DELIM = '【下一条】';
+const MAX_SEGMENTS = 5; // 用户定的上限：连发最多 5 条
+
+/** 正文按【下一条】拆成连发气泡；超上限并进最后一条（流式期间同样生效，防气泡数失控） */
+function splitSegments(text: string): string[] {
+  let segs = text
+    .split(MULTI_DELIM)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  if (segs.length > MAX_SEGMENTS) {
+    segs = [...segs.slice(0, MAX_SEGMENTS - 1), segs.slice(MAX_SEGMENTS - 1).join('\n\n')];
+  }
+  return segs.length > 0 ? segs : [''];
+}
+
+/** 流式期间藏住文末半截【下一条】，不闪半成品标记 */
+function maskPartialDelim(text: string): string {
+  for (let k = Math.min(MULTI_DELIM.length - 1, text.length); k >= 1; k--) {
+    if (text.endsWith(MULTI_DELIM.slice(0, k))) return text.slice(0, -k);
+  }
+  return text;
+}
+
+/** 消息里是否带 image_url 部件（用于判断失败是否可能是不支持多模态） */
+function hasImageParts(msgs: LlmMessage[]): boolean {
+  return msgs.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url'));
+}
+
+/** 把多模态消息降级成纯文本（图片换成一句说明），给不支持看图的重试一次用 */
+function stripImageParts(msgs: LlmMessage[]): LlmMessage[] {
+  return msgs.map((m) => {
+    if (!Array.isArray(m.content)) return m;
+    const text = m.content
+      .map((p) => (p.type === 'text' ? p.text : '（TA 发了一张图片）'))
+      .join('\n');
+    return { ...m, content: text };
+  });
+}
+
 /** 对话后异步提炼记忆：值得记住的事写入回忆库 */
 async function distillMemory(userText: string) {
   try {
@@ -122,7 +162,8 @@ export default function ChatPage() {
   const activeId = storage.get<string>('activeId', '');
   const conv = conversations.find((c) => c.id === activeId) ?? conversations[conversations.length - 1];
   const convId = conv?.id;
-  const companion: Companion = conv?.companion ?? DEFAULT_COMPANION;
+  // 旧数据消毒：字面 "null"/空名字、缺头像 → 回退默认（否则标题栏显示 "null"、头像灰圆）
+  const companion: Companion = sanitizeCompanion(conv?.companion);
   const messages = conv?.messages ?? [];
 
   const listRef = useRef<FlatList<ChatMessage>>(null);
@@ -132,6 +173,8 @@ export default function ChatPage() {
   const streamRef = useRef('');
   // 粘底：用户往上翻历史时置 false，流式增量不再把视图拽回底部
   const userAtBottom = useRef(true);
+  const [pendingImages, setPendingImages] = useState<string[]>([]);
+  const [liveId, setLiveId] = useState(''); // 正在流式的气泡首条 id：思考链自动展开
 
   // 权威副本同步提交：先更新 ref 再写 storage，避免 render 快照滞后导致流式消息丢失
   const commit = (next: Conversation[]) => {
@@ -152,86 +195,159 @@ export default function ChatPage() {
     commit(convsRef.current.map((c) => (c.id === convId ? { ...c, messages: next, lastTs: Date.now() } : c)));
   };
 
-  /** 让伙伴说话（所有内容均由大模型生成，流式逐句冒出） */
-  const companionSpeak = async (promptMsgs: ReturnType<typeof toLlmMessages>) => {
+  /**
+   * 让伙伴说话（所有内容均由大模型生成）。
+   * 展示节奏：思考链流式实时可见（流式期间自动展开）；正文先攒够 50 字再匀速放出；
+   * 【下一条】把一次回复拆成连发气泡（上限 5 条）。
+   */
+  const companionSpeak = async (promptMsgs: LlmMessage[]) => {
     if (busy.current) return;
     busy.current = true;
     setTyping(true);
     scrollToEnd();
 
-    // 以最新会话消息为权威副本起步（含 send 刚写入的用户消息），后续用局部 draft 同步累加
-    let draft = currentMessages();
-    let msgId = '';
-    let started = false;
+    const groupId = uid();
+    const replyTs = Date.now();
+    const segIds: string[] = [];
     let thinkingAccum = '';
-    let thinkingStarted = false;
+    let finalThinking = '';
+    let started = false; // 回复气泡是否已上屏（思考链到了，或正文开始放）
+    let streamEnded = false;
+    let finished = false;
+    let pendingClean = ''; // 解析掉指令后的正文全文（展示源）
+    let shown = 0; // 匀速已放出的字数
+    let paintedShown = 0; // 上一拍已绘制的字数（脏检查，无变化不重绘不写存储）
+    let paintedThinking = ''; // 上一拍已绘制的思考链
+    let finalParsed: ReturnType<typeof parseDirectives> | null = null;
+    let safety: ReturnType<typeof setTimeout> | null = null;
     streamRef.current = '';
 
-    const result = await llmChatStream(promptMsgs, (delta) => {
-      // 正文 delta
+    // 活合并提交：以 storage 最新状态为底，只摘除/替换本函数建的气泡——
+    // 流式等待期间主动引擎若插入了新消息，不会被开局的旧快照覆盖丢掉
+    const commitMsgs = (msgs: ChatMessage[]) => {
+      const mine = new Set(segIds);
+      updateMessages([...currentMessages().filter((m) => !mine.has(m.id)), ...msgs]);
+    };
+
+    /** 由展示文本生成本次回复的连发气泡：思考链挂第一条，poll 挂最终版最后一条 */
+    const segMessages = (
+      displayed: string,
+      opts: { thinking?: string; poll?: { question: string; options: string[] }; final?: boolean }
+    ): ChatMessage[] => {
+      const segs = splitSegments(displayed);
+      return segs.map((text, i) => ({
+        id: segIds[i] ?? (segIds[i] = uid()),
+        role: 'companion' as const,
+        text,
+        ts: replyTs,
+        kind: 'chat' as const,
+        group: groupId,
+        thinking: i === 0 ? opts.thinking : undefined,
+        poll: opts.final && i === segs.length - 1 ? opts.poll : undefined,
+      }));
+    };
+    const paint = (displayed: string, thinking?: string) => {
+      if (finished) return;
       if (!started) {
         started = true;
-        msgId = uid();
         setTyping(false);
-        draft = [...draft, { id: msgId, role: 'companion', text: '', ts: Date.now(), kind: 'chat' }];
-        updateMessages(draft);
-        scrollToEnd();
       }
+      const msgs = segMessages(displayed, { thinking });
+      setLiveId(msgs[0]?.id ?? '');
+      commitMsgs(msgs);
+      scrollToEnd();
+    };
+    const doFinish = () => {
+      if (finished || !finalParsed) return;
+      finished = true;
+      clearInterval(pace);
+      if (safety) clearTimeout(safety);
+      setLiveId('');
+      const msgs = segMessages(finalParsed.clean, {
+        thinking: finalThinking || undefined,
+        poll: finalParsed.poll,
+        final: true,
+      });
+      // 极端情况：正文空白且没有 poll 也没有思考链——不留一个空气泡
+      const meaningful = msgs.some((m) => m.text || m.poll || m.thinking);
+      commitMsgs(meaningful ? msgs : []);
+      scrollToEnd();
+      busy.current = false;
+      setTyping(false);
+    };
+
+    // 匀速放字：先攒 50 字再开始（40ms/字）；积压太多稍微追；流结束后快速收尾。
+    // 思考链不再逐 delta 绘制：delta 只累积，由这里按拍脏检查统一上屏，
+    // 存储写入与整列表重渲染从「每 delta 一次」降到「最多 40ms 一次、无变化零次」
+    const pace = setInterval(() => {
+      if (finished) return;
+      const pendingLen = pendingClean.length;
+      if (shown < pendingLen && (streamEnded || pendingLen >= 50)) {
+        const backlog = pendingLen - shown;
+        shown = Math.min(pendingLen, shown + (streamEnded ? 8 : backlog > 150 ? 3 : 1));
+      }
+      if (shown !== paintedShown || thinkingAccum !== paintedThinking) {
+        paintedShown = shown;
+        paintedThinking = thinkingAccum;
+        paint(pendingClean.slice(0, shown), thinkingAccum || undefined);
+        return;
+      }
+      if (streamEnded && finalParsed && shown >= pendingLen) doFinish();
+    }, 40);
+
+    const onDelta = (delta: string) => {
+      // 正文 delta：只累积展示源，上屏交给匀速节奏
       streamRef.current += delta;
-      // 流式期间就把【问一问】/【定时】段藏起来，不让半成品闪出来
-      draft = draft.map((m) => (m.id === msgId ? { ...m, text: parseDirectives(streamRef.current).clean } : m));
-      updateMessages(draft);
-      scrollToEnd();
-    }, (thinkingDelta) => {
-      // 思考链 delta
-      if (!thinkingStarted) {
-        thinkingStarted = true;
-        // 如果还没创建消息占位，先创建
-        if (!started) {
-          started = true;
-          msgId = uid();
-          setTyping(false);
-          draft = [...draft, { id: msgId, role: 'companion', text: '', thinking: '', ts: Date.now(), kind: 'chat' }];
-          updateMessages(draft);
-          scrollToEnd();
-        }
-      }
+      pendingClean = maskPartialDelim(parseDirectives(streamRef.current).clean);
+    };
+    const onThinking = (thinkingDelta: string) => {
+      // 思考链 delta：只累积，40ms interval 会脏检查后实时上屏（展开可见）
       thinkingAccum += thinkingDelta;
-      draft = draft.map((m) => (m.id === msgId ? { ...m, thinking: thinkingAccum } : m));
-      updateMessages(draft);
-      scrollToEnd();
-    });
+    };
 
-    busy.current = false;
-    setTyping(false);
+    let result = await llmChatStream(promptMsgs, onDelta, onThinking);
+    // 用户自配的端点/模型可能不支持多模态，收到 image_url 会直接 4xx：
+    // 去掉图片重试一次，别让 TA 干等（重试仍是模型真实生成，不是模板兜底）
+    if (!result?.text && hasImageParts(promptMsgs)) {
+      streamRef.current = '';
+      pendingClean = '';
+      shown = 0;
+      paintedShown = 0;
+      paintedThinking = '';
+      thinkingAccum = '';
+      result = await llmChatStream(stripImageParts(promptMsgs), onDelta, onThinking);
+    }
 
+    streamEnded = true;
     const text = result?.text ?? null;
-    const thinking = result?.thinking ?? null;
+    finalThinking = result?.thinking ?? thinkingAccum;
 
-    // 失败或要求沉默：移除刚建的空占位消息
+    // 失败或要求沉默：移除刚建的回复气泡
     if (!text || text.includes('SILENT')) {
-      if (started) updateMessages(draft.filter((m) => m.id !== msgId));
+      finished = true;
+      clearInterval(pace);
+      if (safety) clearTimeout(safety);
+      setLiveId('');
+      if (started) commitMsgs([]);
+      busy.current = false;
+      setTyping(false);
       return;
     }
     // 兜底：用完整文本覆盖，确保不丢字；末尾指令拆走：
     // 【问一问】→ 底部弹层选择题；【定时】→ AI 自己上的定时器，挂系统通知到点送达
-    const parsed = parseDirectives(text ?? '');
-    if (parsed.timer && convId) {
-      void scheduleAiTimer(convId, parsed.timer.minutes, parsed.timer.text);
+    finalParsed = parseDirectives(text);
+    pendingClean = finalParsed.clean;
+    if (finalParsed.timer && convId) {
+      void scheduleAiTimer(convId, finalParsed.timer.minutes, finalParsed.timer.text);
     }
-    if (started)
-      updateMessages(
-        draft.map((m) =>
-          m.id === msgId ? { ...m, text: parsed.clean, thinking: thinking ?? undefined, poll: parsed.poll } : m
-        )
-      );
-    scrollToEnd();
+    // 剩下的字由匀速节奏收完；万一 interval 被后台节流卡住，15 秒兜底强收
+    safety = setTimeout(doFinish, 15000);
   };
 
   useEffect(() => {
     // 第一次进入这段对话：让模型自己说第一句话
     if (!convId || messages.length > 0 || !getLlmConfig()) return;
-    companionSpeak(buildOpeningPrompt(companion, storage.get<Memory[]>('memories', [])));
+    void buildOpeningPrompt(companion, storage.get<Memory[]>('memories', [])).then((p) => companionSpeak(p));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -257,26 +373,50 @@ export default function ChatPage() {
   // 主界面就是聊天：一段对话都没有时，直接去创建伙伴
   if (conversations.length === 0) return <Redirect href="/companion" />;
 
-  const send = (text?: string) => {
+  const send = async (text?: string) => {
     const content = (text ?? input).trim();
-    if (!content || !convId) return;
+    const imgs = pendingImages;
+    if ((!content && imgs.length === 0) || !convId) return;
     if (!getLlmConfig()) {
       router.push('/settings');
       return;
     }
     // 对方回话了：所有候补主动消息（破冰/回访/问候）立即撤销
     void cancelPendingForConversation(convId);
-    const userMsg: ChatMessage = { id: uid(), role: 'user', text: content, ts: Date.now(), kind: 'chat' };
+    const userMsg: ChatMessage = {
+      id: uid(),
+      role: 'user',
+      text: content,
+      ts: Date.now(),
+      kind: 'chat',
+      images: imgs.length > 0 ? imgs : undefined,
+    };
     const next = [...currentMessages(), userMsg];
     updateMessages(next);
     setInput('');
+    setPendingImages([]);
     scrollToEnd(true);
-    companionSpeak(toLlmMessages(companion, storage.get<Memory[]>('memories', []), next));
-    distillMemory(content); // 后台异步记住值得记的事
+    // 带图消息在这里现读 base64 组装多模态 content，再交给 companionSpeak
+    const promptMsgs = await toLlmMessages(companion, storage.get<Memory[]>('memories', []), next);
+    companionSpeak(promptMsgs);
+    if (content) distillMemory(content); // 后台异步记住值得记的事
   };
 
-  const renderItem = ({ item }: { item: ChatMessage }) => {
-    return <MessageBubble item={item} companion={companion} colors={colors} />;
+  /** 相册选图（最多 4 张）：缩略图挂在输入框上方，随下一条消息一起发出 */
+  const attach = async () => {
+    try {
+      const uris = await pickImages(4 - pendingImages.length);
+      if (uris.length > 0) setPendingImages((p) => [...p, ...uris].slice(0, 4));
+    } catch (e) {
+      console.warn('[attach]', e);
+    }
+  };
+
+  const renderItem = ({ item, index }: { item: ChatMessage; index: number }) => {
+    const prev = messages[index - 1];
+    // 同一次回复拆出的连发气泡：第二条起藏头像、左对齐
+    const grouped = !!item.group && prev?.role === 'companion' && prev.group === item.group;
+    return <MessageBubble item={item} companion={companion} colors={colors} live={item.id === liveId} grouped={grouped} />;
   };
 
   // 最近一条带【问一问】的 AI 消息 → 底部弹层选择题；点选/收起后去掉 poll，不再弹
@@ -286,10 +426,12 @@ export default function ChatPage() {
     updateMessages(currentMessages().map((m) => (m.id === msgId ? { ...m, poll: undefined } : m)));
   };
 
+  // 安卓已设 softwareKeyboardLayoutMode=resize，KAV 的 height 模式会在键盘收起后
+  // 残留一段高度、露出屏幕容器的白底（深色模式下一条白带）——安卓直接关掉 behavior
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colors.bg }}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={[styles.header, { paddingTop: insets.top + 10, backgroundColor: colors.card, borderBottomColor: colors.line }]}>
         <Pressable onPress={openDrawer} hitSlop={10} style={styles.backBtn}>
@@ -349,19 +491,40 @@ export default function ChatPage() {
         }
       />
 
-      <View style={[styles.inputBar, { paddingBottom: insets.bottom + 8, backgroundColor: colors.card, borderTopColor: colors.line }]}>
-        <TextInput
-          style={[styles.input, { backgroundColor: colors.bg, color: colors.text }]}
-          placeholder="和它说说话…"
-          placeholderTextColor={colors.subtext}
-          value={input}
-          onChangeText={setInput}
-          onSubmitEditing={() => send()}
-          returnKeyType="send"
-        />
-        <Pressable style={[styles.sendBtn, { backgroundColor: colors.btn }]} onPress={() => send()}>
-          <Text style={[styles.sendText, { color: colors.onPrimary }]}>发送</Text>
-        </Pressable>
+      {/* 输入区整体跟页面同色（纯色切换），不再和页面差一层白 */}
+      <View style={[styles.inputBarWrap, { paddingBottom: insets.bottom + 8, backgroundColor: colors.bg, borderTopColor: colors.line }]}>
+        {pendingImages.length > 0 && (
+          <View style={styles.pendingRow}>
+            {pendingImages.map((uri, i) => (
+              <View key={uri} style={styles.pendingWrap}>
+                <Image source={{ uri }} style={styles.pendingThumb} contentFit="cover" />
+                <Pressable
+                  style={[styles.pendingRemove, { backgroundColor: colors.btn }]}
+                  onPress={() => setPendingImages((p) => p.filter((_, j) => j !== i))}
+                >
+                  <Text style={[styles.pendingRemoveText, { color: colors.onPrimary }]}>✕</Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+        <View style={styles.inputBar}>
+          <Pressable onPress={() => void attach()} hitSlop={8} style={styles.attachBtn}>
+            <Text style={[styles.attachIcon, { color: colors.subtext }]}>🖼</Text>
+          </Pressable>
+          <TextInput
+            style={[styles.input, { backgroundColor: colors.card, color: colors.text }]}
+            placeholder="和它说说话…"
+            placeholderTextColor={colors.subtext}
+            value={input}
+            onChangeText={setInput}
+            onSubmitEditing={() => void send()}
+            returnKeyType="send"
+          />
+          <Pressable style={[styles.sendBtn, { backgroundColor: colors.btn }]} onPress={() => void send()}>
+            <Text style={[styles.sendText, { color: colors.onPrimary }]}>发送</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* AI 弹选项问你：底部滑出的选择题，点选项即作为你的回复发出 */}
@@ -430,13 +593,33 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
   typingDots: { fontSize: 12, letterSpacing: 2 },
+  inputBarWrap: { borderTopWidth: 1 },
   inputBar: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
     paddingHorizontal: 14,
     paddingTop: 10,
-    borderTopWidth: 1,
   },
+  pendingRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 10 },
+  pendingWrap: { position: 'relative' },
+  pendingThumb: { width: 56, height: 56, borderRadius: radius.sm },
+  pendingRemove: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingRemoveText: { fontSize: 11, fontWeight: '700' },
+  attachBtn: { paddingHorizontal: 2, paddingVertical: 6 },
+  attachIcon: { fontSize: 20, lineHeight: 24 },
+  msgImages: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
+  msgImage: { width: 110, height: 110, borderRadius: radius.sm },
+  bubbleRowGrouped: { marginLeft: 40 },
   input: {
     flex: 1,
     borderRadius: radius.full,
@@ -454,18 +637,30 @@ const styles = StyleSheet.create({
 
 // ─── 消息气泡组件（独立组件让每个气泡有自己的 thinking 展开状态） ───
 
-function MessageBubble({ item, companion, colors }: {
+function MessageBubble({ item, companion, colors, live, grouped }: {
   item: ChatMessage;
   companion: Companion;
   colors: ReturnType<typeof useTheme>['colors'];
+  /** 正在流式：思考链自动展开看实时内容 */
+  live?: boolean;
+  /** 与上一条同属一次回复的连发气泡：藏头像、左对齐 */
+  grouped?: boolean;
 }) {
   const isUser = item.role === 'user';
   const isProactive = item.kind === 'proactive';
   const [showThinking, setShowThinking] = useState(false);
+  const [manual, setManual] = useState(false); // 用户手动开合过后，自动展开/收起不再接管
+  const hasThinking = !!item.thinking;
+  // 流式期间自动展开思考链；流结束收回（历史气泡仍可随时手动展开）
+  useEffect(() => {
+    if (manual) return;
+    if (live && hasThinking) setShowThinking(true);
+    if (!live) setShowThinking(false);
+  }, [live, hasThinking, manual]);
 
   return (
-    <View style={[styles.bubbleRow, isUser && styles.bubbleRowUser]}>
-      {!isUser && <Image source={companion.avatar} style={[styles.bubbleAvatar, { backgroundColor: colors.line }]} contentFit="cover" />}
+    <View style={[styles.bubbleRow, isUser && styles.bubbleRowUser, grouped && styles.bubbleRowGrouped]}>
+      {!isUser && !grouped && <Image source={companion.avatar} style={[styles.bubbleAvatar, { backgroundColor: colors.line }]} contentFit="cover" />}
       <View style={[
         styles.bubble,
         isUser
@@ -477,9 +672,15 @@ function MessageBubble({ item, companion, colors }: {
         {/* 思考链：可折叠展示 */}
         {item.thinking && (
           <>
-            <Pressable onPress={() => setShowThinking(!showThinking)} style={[styles.thinkingToggle, { borderColor: colors.line }]}>
+            <Pressable
+              onPress={() => {
+                setManual(true);
+                setShowThinking(!showThinking);
+              }}
+              style={[styles.thinkingToggle, { borderColor: colors.line }]}
+            >
               <Text style={[styles.thinkingToggleText, { color: colors.subtext }]}>
-                {showThinking ? '▼' : '▶'} think
+                {showThinking ? '▼' : '▶'} think{live ? '…' : ''}
               </Text>
             </Pressable>
             {showThinking && (
@@ -490,7 +691,16 @@ function MessageBubble({ item, companion, colors }: {
           </>
         )}
 
-        <Text style={[styles.bubbleText, { color: isUser ? colors.onPrimary : colors.text }]}>{item.text}</Text>
+        {item.images && item.images.length > 0 && (
+          <View style={styles.msgImages}>
+            {item.images.slice(0, 4).map((uri) => (
+              <Image key={uri} source={{ uri }} style={styles.msgImage} contentFit="cover" />
+            ))}
+          </View>
+        )}
+        {item.text ? (
+          <Text style={[styles.bubbleText, { color: isUser ? colors.onPrimary : colors.text }]}>{item.text}</Text>
+        ) : null}
       </View>
     </View>
   );

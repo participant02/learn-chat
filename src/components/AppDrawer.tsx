@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, radius } from '@/constants/theme';
 import { useStorage } from '@/hooks/use-storage';
-import { Companion, DEFAULT_COMPANION } from '@/data/companions';
+import { Companion, DEFAULT_COMPANION, sanitizeCompanion } from '@/data/companions';
 import { storage } from '@/utils/storage';
 
 export function openDrawer() {
@@ -16,7 +16,8 @@ export function AppDrawer() {
   const insets = useSafeAreaInsets();
   const { colors, isDark, toggleTheme } = useTheme();
   const [open, setOpen] = useStorage<boolean>('drawerOpen', false);
-  const [companion] = useStorage<Companion>('companion', DEFAULT_COMPANION);
+  const [rawCompanion] = useStorage<Companion>('companion', DEFAULT_COMPANION);
+  const companion = sanitizeCompanion(rawCompanion);
 
   const close = () => setOpen(false);
 

@@ -6,7 +6,7 @@ import {
   DEFAULT_SETTINGS,
   Conversation,
 } from '@/data/mock';
-import { Companion, DEFAULT_COMPANION } from '@/data/companions';
+import { Companion, DEFAULT_COMPANION, sanitizeCompanion } from '@/data/companions';
 import { llmChatFull, getLlmConfig } from '@/llm/client';
 import { buildProactivePrompt, buildFollowupTriagePrompt } from '@/llm/prompt';
 import {
@@ -166,7 +166,7 @@ function scanTriggers(
 
 /** 从对话列表里找一个条目对应的通知标题（伙伴名） */
 function titleForConv(conversations: Conversation[], convId: string): string {
-  return conversations.find((c) => c.id === convId)?.companion?.name || 'learn-chat';
+  return sanitizeCompanion(conversations.find((c) => c.id === convId)?.companion).name;
 }
 
 /**
@@ -308,7 +308,7 @@ async function planSparseGreeting(
   // 内容随近期对话、记忆和送达时段变化：把上下文喂足，让它自己说，不套模板
   const slotLabel = mine.slot === 'greeting-am' ? '早上' : mine.slot === 'greeting-noon' ? '中午' : '晚上';
   const scene = `${SCENE_DESC.greeting}（这句话会在${slotLabel}送到。结合你们最近聊过的事、那个时段TA可能在做什么，自然地开口。）`;
-  const res = await llmChatFull(buildProactivePrompt(companion, memories, messages, scene));
+  const res = await llmChatFull(await buildProactivePrompt(companion, memories, messages, scene));
   const text = res?.text ?? null;
   if (!text || text.includes('SILENT')) {
     storage.set('nextGreeting', null); // 这次不说，重新规划
@@ -316,7 +316,7 @@ async function planSparseGreeting(
   }
 
   const notifId = await scheduleProactiveNotification({
-    title: companion.name || 'learn-chat',
+    title: sanitizeCompanion(companion).name,
     body: text,
     deliverAt: mine.deliverAt,
     dataId: mine.slot,
@@ -362,7 +362,7 @@ async function firstTouch(conv: Conversation, settings: CareSettings): Promise<v
 
   const text = FIRST_TOUCH_TEMPLATES[Math.floor(Math.random() * FIRST_TOUCH_TEMPLATES.length)];
   const notifId = await scheduleProactiveNotification({
-    title: conv.companion?.name || 'learn-chat',
+    title: sanitizeCompanion(conv.companion).name,
     body: text,
     deliverAt,
     dataId: 'first-touch',
@@ -409,7 +409,7 @@ export async function scheduleAiTimer(convId: string, minutes: number, text: str
 
     const tag = `ai-timer:${Date.now()}`;
     const notifId = await scheduleProactiveNotification({
-      title: conv.companion?.name || 'learn-chat',
+      title: sanitizeCompanion(conv.companion).name,
       body: text,
       deliverAt,
       dataId: tag,
@@ -508,7 +508,7 @@ export async function scheduleEmotionFollowup(): Promise<void> {
     if (countProactiveToday(messages) >= DAILY_LIMIT[settings.level]) return;
 
     const memories = storage.get<Memory[]>('memories', []);
-    const triage = await llmChatFull(buildFollowupTriagePrompt(conv.companion, memories, messages));
+    const triage = await llmChatFull(await buildFollowupTriagePrompt(sanitizeCompanion(conv.companion), memories, messages));
     const raw = triage?.text ?? null;
     if (!raw) return;
 
@@ -525,7 +525,7 @@ export async function scheduleEmotionFollowup(): Promise<void> {
     const deliverAt = clampOutOfDnd(Date.now() + delayMin * 60 * 1000, settings);
 
     const notifId = await scheduleProactiveNotification({
-      title: conv.companion?.name || 'learn-chat',
+      title: sanitizeCompanion(conv.companion).name,
       body: text,
       deliverAt,
       dataId: 'followup-recent',
@@ -568,7 +568,7 @@ export async function runProactiveEngine(): Promise<void> {
     if (!conv) return;
 
     // 人设权威 = 对话内嵌快照（和聊天页一致），全局 companion 只作兜底
-    const companion = conv.companion ?? storage.get<Companion>('companion', DEFAULT_COMPANION);
+    const companion = sanitizeCompanion(conv.companion ?? storage.get<Companion>('companion', DEFAULT_COMPANION));
 
     const messages = conv.messages ?? [];
 
@@ -590,7 +590,7 @@ export async function runProactiveEngine(): Promise<void> {
         ? `${SCENE_DESC[scene.type]}（那件事是：${memory.title}——${memory.detail}）`
         : SCENE_DESC[scene.type];
 
-      const res = await llmChatFull(buildProactivePrompt(companion, memories, updatedMessages, sceneText));
+      const res = await llmChatFull(await buildProactivePrompt(companion, memories, updatedMessages, sceneText));
       const text = res?.text ?? null;
       if (!text || text.includes('SILENT')) continue;
 

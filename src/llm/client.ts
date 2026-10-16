@@ -35,9 +35,14 @@ export async function probeLlm(baseUrl: string, apiKey: string): Promise<{ ok: b
   }
 }
 
+/** 多模态内容块：纯文本或图片（data URI）。OpenAI 兼容协议通用格式 */
+export type LlmContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant';
-  content: string;
+  content: string | LlmContentPart[];
 }
 
 /** 按服务商注入思考模式参数；不思考时退回 temperature */

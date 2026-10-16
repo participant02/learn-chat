@@ -60,3 +60,13 @@ export const DEFAULT_COMPANION: Companion = {
   name: '小雪',
   avatar: require('../../assets/companion-avatar.jpg'),
 };
+
+/** 旧数据消毒：字面 "null"/"undefined"/空名字、缺头像 → 回退默认（老版本存储污染过） */
+export function sanitizeCompanion(c: Companion | null | undefined): Companion {
+  const name = c?.name?.trim();
+  return {
+    name: name && name !== 'null' && name !== 'undefined' ? name : DEFAULT_COMPANION.name,
+    avatar: c?.avatar ?? DEFAULT_COMPANION.avatar,
+    background: c?.background,
+  };
+}

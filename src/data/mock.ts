@@ -14,6 +14,10 @@ export interface ChatMessage {
   thinking?: string;
   /** AI 弹给你的选择题（底部弹层），点选项即作为你的回复发送 */
   poll?: { question: string; options: string[] };
+  /** 用户发的图片（本地文件 URI，发送时现读 base64 喂多模态模型） */
+  images?: string[];
+  /** 同一次回复拆出的连发气泡共享一个 group，用于隐藏重复头像 */
+  group?: string;
 }
 
 export interface Memory {

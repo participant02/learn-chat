@@ -18,7 +18,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, radius } from '@/constants/theme';
 import { useStorage } from '@/hooks/use-storage';
-import { Companion, DEFAULT_COMPANION } from '@/data/companions';
+import { Companion, DEFAULT_COMPANION, sanitizeCompanion } from '@/data/companions';
 import { CareSettings, DEFAULT_SETTINGS, Conversation } from '@/data/mock';
 import { LLM_PROVIDERS, LlmConfig, probeLlm, getLlmConfig } from '@/llm/client';
 import { storage } from '@/utils/storage';
@@ -37,7 +37,7 @@ export default function SettingsPage() {
   const activeId = storage.get<string>('activeId', '');
   const activeConv =
     conversations.find((c) => c.id === activeId) ?? conversations[conversations.length - 1];
-  const companion = activeConv?.companion ?? globalCompanion;
+  const companion = sanitizeCompanion(activeConv?.companion ?? globalCompanion);
 
   // 背景记忆编辑：对话快照 + 全局 companion 两处都写，聊天和引擎立刻同步
   const [editingBg, setEditingBg] = useState(false);
