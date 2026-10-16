@@ -187,37 +187,58 @@ const HISTORY_CHAR_BUDGET = 30000;  // 历史总量字符预算
 /**
  * 从最新往旧装填历史：轮数、单条长度、总预算三重上限。
  * 最新一条永远保留（哪怕它自己就超预算，截到预算为止），保证 AI 一定看得到你刚说的话。
- * 带图的消息转成多模态 content 数组（图片不吃字符预算，吃模型自己的视觉 token）。
+ * 带图的消息转成多模态 content 数组（图片不吃字符预算，吃模型自己的视觉 token）；
+ * 只给最近 3 条带图消息重发真图，更早的用文字占位——base64 载荷不随聊天记录滚雪球。
  */
 async function fitHistory(history: ChatMessage[]): Promise<LlmMessage[]> {
   const recent = history.slice(-MAX_ROUNDS);
   const out: LlmMessage[] = [];
   let budget = HISTORY_CHAR_BUDGET;
+  // 图片配额：循环从新往旧装填，天然先命中最近的带图消息
+  let imageQuota = 3;
   for (let i = recent.length - 1; i >= 0; i--) {
     const m = recent[i];
     const role: LlmMessage['role'] = m.role === 'user' ? 'user' : 'assistant';
     let content = m.text.length > MAX_MSG_CHARS ? `${m.text.slice(0, MAX_MSG_CHARS)}…` : m.text;
+    let parts: LlmContentPart[] | null = null;
+    if (m.images && m.images.length > 0) {
+      if (imageQuota > 0) {
+        const p: LlmContentPart[] = [];
+        if (content) p.push({ type: 'text', text: content });
+        let sentImage = false;
+        for (const uri of m.images.slice(0, 4)) {
+          try {
+            p.push({ type: 'image_url', image_url: { url: await imageDataUri(uri) } });
+            sentImage = true;
+          } catch (e) {
+            console.warn('[fitHistory] 图片读取失败，跳过该图', e);
+          }
+        }
+        if (sentImage) {
+          // 只有真发出图才扣配额：读取全失败的老图不浪费名额
+          imageQuota--;
+          parts = p;
+        } else if (content) {
+          // 图全读不出来（文件被清等）：退回纯文本，给模型留个提示别让它困惑
+          content = `${content}\n（图片读取失败）`;
+        }
+      } else {
+        // 配额用尽的老图：不再重发 base64，留一句占位让模型知道这里发过图
+        content = content ? `${content}\n（此前发过图片，已省略）` : '（此前发过图片，已省略）';
+      }
+    }
+    // 占位句已并入 content，跟着字符预算一起扣，不会撑爆预算
     if (content.length > budget) {
       if (budget > 200) out.unshift({ role, content: `${content.slice(0, budget)}…` });
       break; // 预算用完，更早的不要了
     }
     budget -= content.length;
-    if (m.images && m.images.length > 0) {
-      const parts: LlmContentPart[] = [];
-      if (content) parts.push({ type: 'text', text: content });
-      for (const uri of m.images.slice(0, 4)) {
-        try {
-          parts.push({ type: 'image_url', image_url: { url: await imageDataUri(uri) } });
-        } catch (e) {
-          console.warn('[fitHistory] 图片读取失败，跳过该图', e);
-        }
-      }
-      if (parts.length > 0) {
-        out.unshift({ role, content: parts });
-        continue;
-      }
+    if (parts) {
+      out.unshift({ role, content: parts });
+      continue;
     }
-    out.unshift({ role, content });
+    // 纯图消息且图全读失败：没有内容可发，不给模型喂空消息
+    if (content) out.unshift({ role, content });
   }
   return out;
 }

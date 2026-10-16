@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -17,7 +17,7 @@ import { useTheme, radius } from '@/constants/theme';
 import { useStorage } from '@/hooks/use-storage';
 import { Companion, sanitizeCompanion } from '@/data/companions';
 import { ChatMessage, Memory, Conversation } from '@/data/mock';
-import { llmChat, llmChatStream, getLlmConfig, LlmMessage } from '@/llm/client';
+import { llmChat, llmChatStream, getLlmConfig, LlmMessage, StreamCtl } from '@/llm/client';
 import { toLlmMessages, buildOpeningPrompt, buildDistillPrompt } from '@/llm/prompt';
 import { pickImages } from '@/utils/images';
 import { storage } from '@/utils/storage';
@@ -82,6 +82,7 @@ function parseDirectives(text: string): {
 
 const MULTI_DELIM = '【下一条】';
 const MAX_SEGMENTS = 5; // 用户定的上限：连发最多 5 条
+const EMPTY_MESSAGES: ChatMessage[] = []; // 稳定空数组引用：?? [] 每渲染换身份会打穿 useMemo/FlatList
 
 /** 正文按【下一条】拆成连发气泡；超上限并进最后一条（流式期间同样生效，防气泡数失控） */
 function splitSegments(text: string): string[] {
@@ -164,7 +165,16 @@ export default function ChatPage() {
   const convId = conv?.id;
   // 旧数据消毒：字面 "null"/空名字、缺头像 → 回退默认（否则标题栏显示 "null"、头像灰圆）
   const companion: Companion = sanitizeCompanion(conv?.companion);
-  const messages = conv?.messages ?? [];
+  // 流式气泡只活在 React state（liveOverlay）里，渲染层与存储消息合并；
+  // doFinish/失败/退后台才写一次 storage——不再每 40ms 重写整个会话 JSON
+  const [liveOverlay, setLiveOverlay] = useState<ChatMessage[] | null>(null);
+  const [streaming, setStreaming] = useState(false); // 生成中：发送按钮切成停止按钮
+  const storedMessages = conv?.messages ?? EMPTY_MESSAGES;
+  const messages = useMemo(() => {
+    if (!liveOverlay) return storedMessages;
+    const ids = new Set(liveOverlay.map((m) => m.id));
+    return [...storedMessages.filter((m) => !ids.has(m.id)), ...liveOverlay];
+  }, [storedMessages, liveOverlay]);
 
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const convsRef = useRef(conversations);
@@ -175,6 +185,9 @@ export default function ChatPage() {
   const userAtBottom = useRef(true);
   const [pendingImages, setPendingImages] = useState<string[]>([]);
   const [liveId, setLiveId] = useState(''); // 正在流式的气泡首条 id：思考链自动展开
+  const overlayRef = useRef<ChatMessage[] | null>(null); // liveOverlay 镜像：退后台/离开页面时 flushLive 用
+  const liveStopRef = useRef<(() => void) | null>(null); // 停止按钮处理器：中止流或跳过放字动画
+  const flushLiveRef = useRef<() => void>(() => {}); // flushLive 最新闭包（AppState effect 空依赖，靠 ref 拿）
 
   // 权威副本同步提交：先更新 ref 再写 storage，避免 render 快照滞后导致流式消息丢失
   const commit = (next: Conversation[]) => {
@@ -195,17 +208,32 @@ export default function ChatPage() {
     commit(convsRef.current.map((c) => (c.id === convId ? { ...c, messages: next, lastTs: Date.now() } : c)));
   };
 
+  // 流式气泡不落盘：退后台/离开页面前把半句气泡写进 storage，
+  // 否则主动引擎看到的最后一条是你的话，会误判「TA还没回」多排一次回访
+  const flushLive = () => {
+    const overlay = overlayRef.current;
+    if (!overlay || overlay.length === 0) return;
+    const ids = new Set(overlay.map((m) => m.id));
+    updateMessages([...currentMessages().filter((m) => !ids.has(m.id)), ...overlay]);
+  };
+  flushLiveRef.current = flushLive; // 每渲染同步，空依赖的 effect 里拿最新闭包
+
   /**
    * 让伙伴说话（所有内容均由大模型生成）。
    * 展示节奏：思考链流式实时可见（流式期间自动展开）；正文先攒够 50 字再匀速放出；
    * 【下一条】把一次回复拆成连发气泡（上限 5 条）。
+   * 落盘策略：流式期间气泡只是 React state（liveOverlay），收尾/失败/退后台才写一次 storage。
+   * 失败会真实重试一次（网络抖动/端点不支持多模态/半句中断）；用户按停止则收回不重试。
+   * preLocked=true：send() 已在读图窗口期提前上锁 busy，跳过重复检查。
    */
-  const companionSpeak = async (promptMsgs: LlmMessage[]) => {
-    if (busy.current) return;
+  const companionSpeak = async (promptMsgs: LlmMessage[], preLocked = false) => {
+    if (!preLocked && busy.current) return;
     busy.current = true;
     setTyping(true);
+    setStreaming(true);
     scrollToEnd();
 
+    const ctl: StreamCtl = {};
     const groupId = uid();
     const replyTs = Date.now();
     const segIds: string[] = [];
@@ -216,14 +244,13 @@ export default function ChatPage() {
     let finished = false;
     let pendingClean = ''; // 解析掉指令后的正文全文（展示源）
     let shown = 0; // 匀速已放出的字数
-    let paintedShown = 0; // 上一拍已绘制的字数（脏检查，无变化不重绘不写存储）
+    let paintedShown = 0; // 上一拍已绘制的字数（脏检查，无变化不重绘）
     let paintedThinking = ''; // 上一拍已绘制的思考链
     let finalParsed: ReturnType<typeof parseDirectives> | null = null;
     let safety: ReturnType<typeof setTimeout> | null = null;
     streamRef.current = '';
 
-    // 活合并提交：以 storage 最新状态为底，只摘除/替换本函数建的气泡——
-    // 流式等待期间主动引擎若插入了新消息，不会被开局的旧快照覆盖丢掉
+    /** 唯一落盘口：以 storage 最新状态为底替换本函数建的气泡（flushLive 落过的半句也一并清掉） */
     const commitMsgs = (msgs: ChatMessage[]) => {
       const mine = new Set(segIds);
       updateMessages([...currentMessages().filter((m) => !mine.has(m.id)), ...msgs]);
@@ -246,6 +273,8 @@ export default function ChatPage() {
         poll: opts.final && i === segs.length - 1 ? opts.poll : undefined,
       }));
     };
+
+    /** 流式绘制：纯 React state，零落盘；overlayRef 镜像供退后台时 flushLive */
     const paint = (displayed: string, thinking?: string) => {
       if (finished) return;
       if (!started) {
@@ -253,32 +282,48 @@ export default function ChatPage() {
         setTyping(false);
       }
       const msgs = segMessages(displayed, { thinking });
+      overlayRef.current = msgs;
       setLiveId(msgs[0]?.id ?? '');
-      commitMsgs(msgs);
+      setLiveOverlay(msgs);
       scrollToEnd();
     };
-    const doFinish = () => {
-      if (finished || !finalParsed) return;
+
+    const cleanup = () => {
       finished = true;
       clearInterval(pace);
       if (safety) clearTimeout(safety);
       setLiveId('');
+      overlayRef.current = null;
+      setLiveOverlay(null);
+      busy.current = false;
+      setStreaming(false);
+      setTyping(false);
+      liveStopRef.current = null;
+    };
+
+    const doFinish = () => {
+      if (finished || !finalParsed) return;
       const msgs = segMessages(finalParsed.clean, {
         thinking: finalThinking || undefined,
         poll: finalParsed.poll,
         final: true,
       });
-      // 极端情况：正文空白且没有 poll 也没有思考链——不留一个空气泡
+      // 极端情况：正文空白且没有 poll 也没有思考链——不留空气泡（已 flush 落盘的半句也一并撤掉）
       const meaningful = msgs.some((m) => m.text || m.poll || m.thinking);
-      commitMsgs(meaningful ? msgs : []);
+      commitMsgs(meaningful ? msgs : []); // 整个流式过程就这一次正常落盘
+      cleanup();
       scrollToEnd();
-      busy.current = false;
-      setTyping(false);
+    };
+
+    // 停止按钮：流中途 → 中止并收回气泡；流已完只剩放字动画 → 立即收尾（不再丢弃）
+    liveStopRef.current = () => {
+      ctl.aborted = true;
+      ctl.cancel?.();
+      if (streamEnded && finalParsed) doFinish();
     };
 
     // 匀速放字：先攒 50 字再开始（40ms/字）；积压太多稍微追；流结束后快速收尾。
-    // 思考链不再逐 delta 绘制：delta 只累积，由这里按拍脏检查统一上屏，
-    // 存储写入与整列表重渲染从「每 delta 一次」降到「最多 40ms 一次、无变化零次」
+    // 思考链不逐 delta 绘制：delta 只累积，由这里按拍脏检查统一上屏，无变化零开销
     const pace = setInterval(() => {
       if (finished) return;
       const pendingLen = pendingClean.length;
@@ -305,37 +350,52 @@ export default function ChatPage() {
       thinkingAccum += thinkingDelta;
     };
 
-    let result = await llmChatStream(promptMsgs, onDelta, onThinking);
-    // 用户自配的端点/模型可能不支持多模态，收到 image_url 会直接 4xx：
-    // 去掉图片重试一次，别让 TA 干等（重试仍是模型真实生成，不是模板兜底）
-    if (!result?.text && hasImageParts(promptMsgs)) {
+    // 重试前整体复位（segIds/groupId 保留：气泡 id 稳定，列表不闪）
+    const resetForRetry = () => {
       streamRef.current = '';
       pendingClean = '';
       shown = 0;
       paintedShown = 0;
       paintedThinking = '';
       thinkingAccum = '';
-      result = await llmChatStream(stripImageParts(promptMsgs), onDelta, onThinking);
+      started = false;
+      overlayRef.current = null;
+      setLiveOverlay(null);
+      setLiveId('');
+      setTyping(true);
+    };
+
+    let result = await llmChatStream(promptMsgs, onDelta, onThinking, { ctl });
+    // 失败只重试一次：网络抖动、端点不支持多模态（4xx）、半句中断（done=false）都重新真实生成，
+    // 不是模板兜底；用户手动停止不重试。第一次的半句留作最后保底
+    const a1Text = result && !result.done ? result.text : null;
+    const a1Thinking = result && !result.done ? result.thinking : null;
+    if ((!result?.text || !result.done) && !ctl.aborted) {
+      resetForRetry();
+      result = await llmChatStream(
+        hasImageParts(promptMsgs) ? stripImageParts(promptMsgs) : promptMsgs,
+        onDelta,
+        onThinking,
+        { ctl }
+      );
     }
 
     streamEnded = true;
-    const text = result?.text ?? null;
-    finalThinking = result?.thinking ?? thinkingAccum;
+    const text = result?.text ?? a1Text;
+    finalThinking = result?.thinking ?? (thinkingAccum || a1Thinking || '');
 
-    // 失败或要求沉默：移除刚建的回复气泡
+    // 失败、手动停止或要求沉默：收回气泡（含 flushLive 可能已落盘的半句）
     if (!text || text.includes('SILENT')) {
-      finished = true;
-      clearInterval(pace);
-      if (safety) clearTimeout(safety);
-      setLiveId('');
-      if (started) commitMsgs([]);
-      busy.current = false;
-      setTyping(false);
+      if (ctl.aborted) console.log('[companionSpeak] 用户停止了生成');
+      commitMsgs([]);
+      cleanup();
       return;
     }
     // 兜底：用完整文本覆盖，确保不丢字；末尾指令拆走：
     // 【问一问】→ 底部弹层选择题；【定时】→ AI 自己上的定时器，挂系统通知到点送达
-    finalParsed = parseDirectives(text);
+    // clean 再过一遍 maskPartialDelim：半句保底文本（a1Text）结尾可能挂着半截【下一条】
+    const parsed = parseDirectives(text);
+    finalParsed = { ...parsed, clean: maskPartialDelim(parsed.clean) };
     pendingClean = finalParsed.clean;
     if (finalParsed.timer && convId) {
       void scheduleAiTimer(convId, finalParsed.timer.minutes, finalParsed.timer.text);
@@ -361,11 +421,16 @@ export default function ChatPage() {
   // 回到前台：把后台期间到点的主动消息立刻送达进对话（哪怕用户没点通知）
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background') void scheduleEmotionFollowup();
+      // 退后台先把流式中的半句落盘：否则引擎看到的最后一条是你的话，会误判「TA还没回」
+      if (state === 'background') {
+        flushLiveRef.current();
+        void scheduleEmotionFollowup();
+      }
       if (state === 'active') void deliverScheduled();
     });
     return () => {
       sub.remove();
+      flushLiveRef.current(); // 离开聊天页同理：半句先落盘再交给引擎判断
       void scheduleEmotionFollowup();
     };
   }, []);
@@ -374,6 +439,7 @@ export default function ChatPage() {
   if (conversations.length === 0) return <Redirect href="/companion" />;
 
   const send = async (text?: string) => {
+    if (busy.current) return; // 生成中不收新消息（此时发送键已切成停止键，键盘发送键也走这里）
     const content = (text ?? input).trim();
     const imgs = pendingImages;
     if ((!content && imgs.length === 0) || !convId) return;
@@ -396,9 +462,21 @@ export default function ChatPage() {
     setInput('');
     setPendingImages([]);
     scrollToEnd(true);
-    // 带图消息在这里现读 base64 组装多模态 content，再交给 companionSpeak
-    const promptMsgs = await toLlmMessages(companion, storage.get<Memory[]>('memories', []), next);
-    companionSpeak(promptMsgs);
+    // 读图/组提示词可能耗时数百 ms（大图 base64）：窗口期先上锁，防连点第二条挤进来
+    busy.current = true;
+    setTyping(true);
+    let promptMsgs: LlmMessage[] | null = null;
+    try {
+      promptMsgs = await toLlmMessages(companion, storage.get<Memory[]>('memories', []), next);
+    } catch (e) {
+      console.warn('[send] 组装提示词失败', e);
+    }
+    if (!promptMsgs) {
+      busy.current = false;
+      setTyping(false);
+      return;
+    }
+    companionSpeak(promptMsgs, true); // busy 已由 send 上锁，跳过重复检查
     if (content) distillMemory(content); // 后台异步记住值得记的事
   };
 
@@ -521,9 +599,15 @@ export default function ChatPage() {
             onSubmitEditing={() => void send()}
             returnKeyType="send"
           />
-          <Pressable style={[styles.sendBtn, { backgroundColor: colors.btn }]} onPress={() => void send()}>
-            <Text style={[styles.sendText, { color: colors.onPrimary }]}>发送</Text>
-          </Pressable>
+          {streaming ? (
+            <Pressable style={[styles.sendBtn, { backgroundColor: colors.red }]} onPress={() => liveStopRef.current?.()}>
+              <Text style={[styles.sendText, { color: colors.onPrimary }]}>停止</Text>
+            </Pressable>
+          ) : (
+            <Pressable style={[styles.sendBtn, { backgroundColor: colors.btn }]} onPress={() => void send()}>
+              <Text style={[styles.sendText, { color: colors.onPrimary }]}>发送</Text>
+            </Pressable>
+          )}
         </View>
       </View>
 

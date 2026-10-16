@@ -132,23 +132,50 @@ export async function llmChat(messages: LlmMessage[], maxTokens = 8192, thinking
   return r?.text ?? null;
 }
 
+/** 流式调用控制柄：调用方置 aborted=true 再调 cancel()（由 client 注入，绑定 xhr.abort） */
+export interface StreamCtl {
+  aborted?: boolean;
+  cancel?: () => void;
+}
+
+export interface LlmStreamResult {
+  text: string | null;
+  thinking: string | null;
+  /** true = 服务端正常走完；false = 网络错误/超时/手动停止而中断（text 为 null 或半句残留） */
+  done: boolean;
+}
+
+export interface LlmStreamOptions {
+  maxTokens?: number;
+  thinking?: boolean;
+  ctl?: StreamCtl;
+}
+
 /**
- * 流式 chat（SSE），逐段回调 onDelta 输出正文增量，最终返回完整文本；失败返回 null。
+ * 流式 chat（SSE），逐段回调 onDelta 输出正文增量，最终返回完整文本。
+ * done=false 表示被中断（网络错误/超时/用户停止）——text 可能是半句残留；
+ * 用户手动停止（ctl.aborted）时一律返回 null 文本，半句不算结果。
  * RN 的 fetch polyfill 不支持 response.body 流式读取，这里用 XMLHttpRequest 增量解析。
- * 思考模式下 DeepSeek 会先流式输出 reasoning_content（忽略），随后才是 content 正文。
+ * 思考模式下 DeepSeek 会先流式输出 reasoning_content（经 onThinking 回调），随后才是 content 正文。
  */
 export function llmChatStream(
   messages: LlmMessage[],
   onDelta: (delta: string) => void,
   onThinking?: (thinking: string) => void,
-  maxTokens = 8192,
-  thinking = true
-): Promise<{ text: string | null; thinking: string | null }> {
+  opts: LlmStreamOptions = {}
+): Promise<LlmStreamResult> {
+  const { maxTokens = 8192, thinking = true, ctl } = opts;
   const cfg = getLlmConfig();
-  if (!cfg) return Promise.resolve({ text: null, thinking: null });
+  if (!cfg) return Promise.resolve({ text: null, thinking: null, done: false });
 
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
+    // 中止句柄交给调用方（UI 停止按钮）
+    if (ctl) {
+      ctl.cancel = () => {
+        try { xhr.abort(); } catch (e) { console.warn('[llmChatStream] cancel err', e); }
+      };
+    }
     const url = `${cfg.baseUrl.replace(/\/$/, '')}/v1/chat/completions`;
     xhr.open('POST', url, true);
     xhr.setRequestHeader('Content-Type', 'application/json');
@@ -174,17 +201,17 @@ export function llmChatStream(
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
-    const settle = (text: string | null, thinking: string | null) => {
+    const settle = (text: string | null, thinkingOut: string | null, done: boolean) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      resolve({ text, thinking });
+      resolve({ text, thinking: thinkingOut, done });
     };
 
     timer = setTimeout(() => {
       console.warn('[llmChatStream] timeout');
       try { xhr.abort(); } catch (e) { console.warn('[llmChatStream] abort err', e); }
-      settle(fullText.trim() || null, fullThinking.trim() || null);
+      settle(fullText.trim() || null, fullThinking.trim() || null, false);
     }, 120000);
 
     const processChunk = (chunk: string) => {
@@ -236,28 +263,34 @@ export function llmChatStream(
           seen = text.length;
         }
       } catch (e) { console.warn('[llmChatStream final]', e); }
+      // 安卓上 abort 可能 onerror/onabort/onload 都触发：settled 锁保证只算一次，
+      // 三个口子都查 ctl.aborted——用户手动停止时半句残留一律不作数
+      if (ctl?.aborted) { settle(null, null, false); return; }
       if (xhr.status >= 200 && xhr.status < 300) {
-        settle(fullText.trim() || null, fullThinking.trim() || null);
+        settle(fullText.trim() || null, fullThinking.trim() || null, true);
       } else {
         console.error('[llmChatStream] HTTP', xhr.status);
-        settle(null, null);
+        settle(null, null, false);
       }
     };
 
     xhr.onerror = () => {
       console.error('[llmChatStream] network error');
-      settle(fullText.trim() || null, fullThinking.trim() || null);
+      if (ctl?.aborted) { settle(null, null, false); return; }
+      // 带半句残留的中断：done=false，由调用方决定重试还是保留
+      settle(fullText.trim() || null, fullThinking.trim() || null, false);
     };
     xhr.onabort = () => {
       console.warn('[llmChatStream] aborted');
-      settle(fullText.trim() || null, fullThinking.trim() || null);
+      if (ctl?.aborted) { settle(null, null, false); return; }
+      settle(fullText.trim() || null, fullThinking.trim() || null, false);
     };
 
     try {
       xhr.send(JSON.stringify(body));
     } catch (e) {
       console.error('[llmChatStream] send', e);
-      settle(null, null);
+      settle(null, null, false);
     }
   });
 }
