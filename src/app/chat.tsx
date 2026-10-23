@@ -18,7 +18,13 @@ import { useStorage } from '@/hooks/use-storage';
 import { Companion, sanitizeCompanion } from '@/data/companions';
 import { ChatMessage, Memory, Conversation } from '@/data/mock';
 import { llmChat, llmChatStream, getLlmConfig, LlmMessage, StreamCtl } from '@/llm/client';
-import { toLlmMessages, buildOpeningPrompt, buildDistillPrompt } from '@/llm/prompt';
+import {
+  toLlmMessages,
+  buildOpeningPrompt,
+  buildDistillPrompt,
+  buildCompactPrompt,
+  planCompactSlice,
+} from '@/llm/prompt';
 import { pickImages } from '@/utils/images';
 import { storage } from '@/utils/storage';
 import {
@@ -83,6 +89,7 @@ function parseDirectives(text: string): {
 const MULTI_DELIM = '【下一条】';
 const MAX_SEGMENTS = 5; // 用户定的上限：连发最多 5 条
 const EMPTY_MESSAGES: ChatMessage[] = []; // 稳定空数组引用：?? [] 每渲染换身份会打穿 useMemo/FlatList
+const compactingConvIds = new Set<string>(); // 防止同一会话并发触发两次后台 Compact
 
 /** 正文按【下一条】拆成连发气泡；超上限并进最后一条（流式期间同样生效，防气泡数失控） */
 function splitSegments(text: string): string[] {
@@ -208,6 +215,40 @@ export default function ChatPage() {
     commit(convsRef.current.map((c) => (c.id === convId ? { ...c, messages: next, lastTs: Date.now() } : c)));
   };
 
+  /**
+   * 后台静默增量 Compact：
+   * 当滑出 30 条窗口的未压缩消息攒满阈值（8 条）时，关思考模式在后台浓缩进 compactSummary。
+   * 落盘时只更新 compactSummary 与 compactedCount，绝不覆盖并发新增的 messages。
+   */
+  const compactConversation = async (targetId?: string) => {
+    const id = targetId ?? convId;
+    if (!id || compactingConvIds.has(id) || !getLlmConfig()) return;
+    const target = convsRef.current.find((c) => c.id === id);
+    if (!target) return;
+    const hasSummary = !!(target.compactSummary && target.compactSummary.trim());
+    const startIdx = hasSummary ? (target.compactedCount ?? 0) : 0;
+    const plan = planCompactSlice(target.messages ?? [], startIdx);
+    if (!plan) return;
+
+    compactingConvIds.add(id);
+    try {
+      const raw = await llmChat(buildCompactPrompt(target.compactSummary, plan.toCompact), 1024, false);
+      const summary = raw?.trim();
+      if (!summary) return;
+      commit(
+        convsRef.current.map((c) =>
+          c.id === id
+            ? { ...c, compactSummary: summary.slice(0, 500), compactedCount: plan.nextCompactedCount }
+            : c
+        )
+      );
+    } catch (e) {
+      console.warn('[compact]', e);
+    } finally {
+      compactingConvIds.delete(id);
+    }
+  };
+
   // 流式气泡不落盘：退后台/离开页面前把半句气泡写进 storage，
   // 否则主动引擎看到的最后一条是你的话，会误判「TA还没回」多排一次回访
   const flushLive = () => {
@@ -313,6 +354,7 @@ export default function ChatPage() {
       commitMsgs(meaningful ? msgs : []); // 整个流式过程就这一次正常落盘
       cleanup();
       scrollToEnd();
+      if (meaningful) void compactConversation(convId);
     };
 
     // 停止按钮：流中途 → 中止并收回气泡；流已完只剩放字动画 → 立即收尾（不再丢弃）
@@ -411,9 +453,11 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 进入聊天页时触发主动引擎检查
+  // 进入聊天页时触发主动引擎检查，并对已超长的老会话按需后台 Compact
   useEffect(() => {
     void runProactiveEngine();
+    void compactConversation(convId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 离开聊天页 / App 退到后台：让 AI 看看刚结束的对话，决定要不要回访
@@ -467,7 +511,12 @@ export default function ChatPage() {
     setTyping(true);
     let promptMsgs: LlmMessage[] | null = null;
     try {
-      promptMsgs = await toLlmMessages(companion, storage.get<Memory[]>('memories', []), next);
+      const activeConv =
+        convsRef.current.find((c) => c.id === convId) ?? convsRef.current[convsRef.current.length - 1];
+      promptMsgs = await toLlmMessages(companion, storage.get<Memory[]>('memories', []), next, {
+        compactSummary: activeConv?.compactSummary,
+        compactedCount: activeConv?.compactedCount,
+      });
     } catch (e) {
       console.warn('[send] 组装提示词失败', e);
     }

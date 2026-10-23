@@ -308,7 +308,12 @@ async function planSparseGreeting(
   // 内容随近期对话、记忆和送达时段变化：把上下文喂足，让它自己说，不套模板
   const slotLabel = mine.slot === 'greeting-am' ? '早上' : mine.slot === 'greeting-noon' ? '中午' : '晚上';
   const scene = `${SCENE_DESC.greeting}（这句话会在${slotLabel}送到。结合你们最近聊过的事、那个时段TA可能在做什么，自然地开口。）`;
-  const res = await llmChatFull(await buildProactivePrompt(companion, memories, messages, scene));
+  const res = await llmChatFull(
+    await buildProactivePrompt(companion, memories, messages, scene, {
+      compactSummary: conv.compactSummary,
+      compactedCount: conv.compactedCount,
+    })
+  );
   const text = res?.text ?? null;
   if (!text || text.includes('SILENT')) {
     storage.set('nextGreeting', null); // 这次不说，重新规划
@@ -508,7 +513,12 @@ export async function scheduleEmotionFollowup(): Promise<void> {
     if (countProactiveToday(messages) >= DAILY_LIMIT[settings.level]) return;
 
     const memories = storage.get<Memory[]>('memories', []);
-    const triage = await llmChatFull(await buildFollowupTriagePrompt(sanitizeCompanion(conv.companion), memories, messages));
+    const triage = await llmChatFull(
+      await buildFollowupTriagePrompt(sanitizeCompanion(conv.companion), memories, messages, {
+        compactSummary: conv.compactSummary,
+        compactedCount: conv.compactedCount,
+      })
+    );
     const raw = triage?.text ?? null;
     if (!raw) return;
 
@@ -590,7 +600,12 @@ export async function runProactiveEngine(): Promise<void> {
         ? `${SCENE_DESC[scene.type]}（那件事是：${memory.title}——${memory.detail}）`
         : SCENE_DESC[scene.type];
 
-      const res = await llmChatFull(await buildProactivePrompt(companion, memories, updatedMessages, sceneText));
+      const res = await llmChatFull(
+        await buildProactivePrompt(companion, memories, updatedMessages, sceneText, {
+          compactSummary: conv.compactSummary,
+          compactedCount: conv.compactedCount,
+        })
+      );
       const text = res?.text ?? null;
       if (!text || text.includes('SILENT')) continue;
 

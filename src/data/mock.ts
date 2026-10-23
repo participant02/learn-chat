@@ -56,6 +56,10 @@ export interface Conversation {
   createdAt: number;
   lastTs: number;
   messages: ChatMessage[];
+  /** 滑出窗口的旧对话滚动摘要（Compact）：与近期原文窗口无缝接力，长聊不失忆 */
+  compactSummary?: string;
+  /** 已并入 compactSummary 的 messages 原始下标（0..compactedCount-1 已压缩，之后为未压缩原文） */
+  compactedCount?: number;
 }
 
 export const DEFAULT_SETTINGS: CareSettings = {
